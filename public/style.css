@@ -19,6 +19,9 @@ h1, h2, .brand { font-family: Sora, Inter, sans-serif; }
 h1 { font-size: 28px; margin: 0; }
 h2 { font-size: 18px; margin: 0; }
 .brand { font-size: 22px; font-weight: 700; color: var(--blue); }
+a.brand { text-decoration: none; }
+.brand-row { display: flex; align-items: center; gap: 10px; }
+.brand-row img { border-radius: 10px; flex: none; }
 a { color: var(--blue); }
 header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 16px 24px; background: var(--card); border-bottom: 1px solid var(--line); }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }

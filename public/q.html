@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QuizMarka quiz</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -24,6 +25,9 @@ function h(tag, props = {}, ...kids) {
   return e;
 }
 const root = document.getElementById('root');
+const brandEl = () => h('span', { class: 'brand-row' },
+  h('img', { src: '/logo.svg', alt: '', width: '32', height: '32' }),
+  h('strong', { class: 'brand', style: 'color:#fff;font-size:20px' }, 'QuizMarka'));
 const quizId = new URLSearchParams(location.search).get('id');
 
 async function api(path, options) {
@@ -57,7 +61,7 @@ let sending = false;
 function screen(...kids) { root.replaceChildren(...kids); }
 function simple(title, ...body) {
   screen(
-    h('header', {}, h('strong', { class: 'brand', style: 'color:#fff;font-size:20px' }, 'QuizMarka')),
+    h('header', {}, brandEl()),
     h('main', {}, h('h1', {}, title), body),
   );
 }
@@ -93,7 +97,7 @@ function signIn(info, error = '') {
     } catch (e) { msg.textContent = e.message; btn.disabled = false; }
   });
   screen(
-    h('header', {}, h('strong', { class: 'brand', style: 'color:#fff;font-size:20px' }, 'QuizMarka')),
+    h('header', {}, brandEl()),
     h('main', {},
       h('h1', {}, info.title),
       h('p', { class: 'muted', style: 'margin:0' }, `${info.count} question${info.count === 1 ? '' : 's'} · ${info.minutes} minutes. The timer starts when you press Start.`),
@@ -167,7 +171,9 @@ function render() {
 
   screen(
     h('header', {},
-      h('div', {}, h('strong', { class: 'brand', style: 'color:#fff;font-size:20px;display:block' }, 'QuizMarka'), h('span', { style: 'font-size:13px' }, `Question ${pos + 1} of ${total}`)),
+      h('div', { class: 'brand-row' },
+        h('img', { src: '/logo.svg', alt: '', width: '36', height: '36' }),
+        h('div', {}, h('strong', { class: 'brand', style: 'color:#fff;font-size:20px;display:block' }, 'QuizMarka'), h('span', { style: 'font-size:13px' }, `Question ${pos + 1} of ${total}`))),
       h('div', { id: 'timer', class: 'timer', role: 'timer' }, fmt(remaining()))),
     h('div', { class: 'bar' }, h('div', { style: `width:${((pos + 1) / total) * 100}%` })),
     h('main', {}, body),
