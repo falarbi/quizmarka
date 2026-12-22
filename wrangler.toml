@@ -9,4 +9,4 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "quizmarka"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "ccf157c9-ce6e-435f-b48b-be804dc09bde"
