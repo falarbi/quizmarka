@@ -1,0 +1,15 @@
+{
+  "name": "quizmarka",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/mark.test.mjs",
+    "dev": "wrangler dev --local",
+    "db:local": "wrangler d1 execute quizmarka --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute quizmarka --remote --file=schema.sql",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

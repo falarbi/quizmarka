@@ -1,1 +1,36 @@
-# quikmarka
+# QuizMarka
+
+Lecturers set a quiz (with the marking scheme built in), students scan a QR code and answer on their phones with a timer, and every submission is marked automatically.
+
+## How it works
+
+- **Lecturer page** (`/`): write multiple choice and short-answer questions, set the time limit, publish. Shows a QR code, live results and a CSV download. No accounts: each quiz gets a secret lecturer link (`/?quiz=ID&key=KEY`). Anyone with that link can see the results, so keep it private.
+- **Student page** (`/q.html?id=ID`): name and index number, then one question at a time with a countdown. Answers are saved on the phone, and the quiz submits itself when time runs out.
+- **Marking**: multiple choice is exact. Short answers ignore capital letters, punctuation and extra spaces, and any listed accepted answer counts.
+- **Answers never reach students.** The marking scheme stays on the server.
+- One attempt per index number. A late submission (over a minute past the deadline) is flagged "Late" in the results.
+
+## Stack
+
+Cloudflare Worker (`src/worker.js`) + D1 database (`schema.sql`) + static pages in `public/`.
+
+## Run it on your computer
+
+```
+npm install
+npm run db:local
+npm run dev        # http://localhost:8787
+npm test
+```
+
+## Put it online (Cloudflare)
+
+1. Create the database: `npx wrangler d1 create quizmarka`, then paste the `database_id` it prints into `wrangler.toml`.
+2. Create the tables: `npm run db:remote`
+3. Deploy: `npm run deploy`, or connect this repository in the Cloudflare dashboard (Workers & Pages, Create, Import a repository) so every push to `main` deploys.
+
+## Not built yet
+
+- Generate questions from slides (the button is a placeholder)
+- Lecturer overrides for individual marks
+- Rate limiting and lecturer accounts
