@@ -1,6 +1,7 @@
 import { markAnswers, makeMarker } from './mark.js';
 import { editScheme, buildReview, buildCsv, safeParse } from './review.js';
 import { validateQuiz } from './validate.js';
+import { parseGeo, checkLocation } from './geo.js';
 import { parseRoster, nameMatches, normalizeIndex } from './roster.js';
 import { handleAuth, signedInEmail } from './auth.js';
 
@@ -116,13 +117,15 @@ async function handleApi(request, env, url) {
     if (error) return fail(error);
     const list = parseRoster(body.roster);
     if (list.error) return fail(list.error);
+    const place = parseGeo(body.geo);
+    if (place.error) return fail(place.error);
     const id = randomId(6);
     const adminKey = randomId(24);
     const owner = await signedInEmail(request, env);
     await env.DB.prepare(
-      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner, roster) VALUES (?,?,?,?,?,?,0,?,?,?,?)',
+      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner, roster, geo) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)',
     )
-      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now(), owner, list.roster && JSON.stringify(list.roster))
+      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now(), owner, list.roster && JSON.stringify(list.roster), place.geo && JSON.stringify(place.geo))
       .run();
     return json({ id, adminKey });
   }
@@ -140,6 +143,7 @@ async function handleApi(request, env, url) {
         count: JSON.parse(quiz.data).length,
         closed: !!quiz.closed,
         classList: !!quiz.roster,
+        location: !!quiz.geo,
       });
     }
 
@@ -152,6 +156,10 @@ async function handleApi(request, env, url) {
       let name = String(body.name ?? '').trim().slice(0, 80);
       const index = normalizeIndex(body.index);
       if (!name || !index) return fail('Enter your name and index number.');
+      if (quiz.geo) {
+        const problem = checkLocation(safeParse(quiz.geo, {}), body.location);
+        if (problem) return fail(problem, 403);
+      }
       if (quiz.roster) {
         const roster = safeParse(quiz.roster, {});
         if (!Object.hasOwn(roster, index)) return fail('This index number is not on the class list. Check it, or tell your lecturer.', 403);
@@ -201,6 +209,19 @@ async function handleApi(request, env, url) {
           'cache-control': 'no-store',
         },
       });
+    }
+
+    // Lecturer: view or change the location check
+    if (parts[3] === 'location' && (method === 'GET' || method === 'POST')) {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      if (method === 'GET') return json({ geo: safeParse(quiz.geo, null) });
+      const place = parseGeo((await readBody(request)).geo);
+      if (place.error) return fail(place.error);
+      await env.DB.prepare('UPDATE quizzes SET geo = ? WHERE id = ?')
+        .bind(place.geo && JSON.stringify(place.geo), id)
+        .run();
+      return json({ geo: place.geo });
     }
 
     // Lecturer: view or replace the class list

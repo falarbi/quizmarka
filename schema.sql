@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
   data TEXT NOT NULL,          -- questions with answers (never sent to students)
   created_at INTEGER NOT NULL,
   owner TEXT,                  -- email of the signed-in lecturer, if any
-  roster TEXT                  -- optional class list, {INDEX: name}
+  roster TEXT,                 -- optional class list, {INDEX: name}
+  geo TEXT                     -- optional location check, {lat, lng, radius}
 );
 
 CREATE TABLE IF NOT EXISTS attempts (

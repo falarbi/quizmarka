@@ -4,6 +4,7 @@ import { markAnswers, norm } from '../src/mark.js';
 import { validateQuiz } from '../src/validate.js';
 import { editScheme, buildReview, buildCsv } from '../src/review.js';
 import { parseRoster, nameMatches } from '../src/roster.js';
+import { parseGeo, checkLocation } from '../src/geo.js';
 
 const questions = [
   { type: 'mcq', text: 'q1', options: ['a', 'b', 'c'], correct: 0, marks: 1 },
@@ -91,4 +92,16 @@ test('class list accepts common layouts and rejects bad lines', () => {
   assert.ok(parseRoster('12 Ama\nKofi').error);
   assert.ok(nameMatches('mensah ama', 'Ama K. Mensah'));
   assert.ok(!nameMatches('Kofi Boateng', 'Ama Mensah'));
+});
+
+test('location check: near passes, far and vague fail', () => {
+  const room = { lat: 6.6745, lng: -1.5716, radius: 100 };
+  const at = (north, accuracy = 20) => ({ lat: room.lat + north / 111195, lng: room.lng, accuracy });
+  assert.equal(checkLocation(room, at(50)), null);
+  assert.equal(checkLocation(room, at(180, 90)), null);
+  assert.match(checkLocation(room, at(400)), /out of range: about 400 m/);
+  assert.match(checkLocation(room, at(0, 3000)), /not precise/);
+  assert.ok(checkLocation(room, undefined));
+  assert.ok(parseGeo({ lat: 1, lng: 2, radius: 5 }).error);
+  assert.equal(parseGeo(null).geo, null);
 });

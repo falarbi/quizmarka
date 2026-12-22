@@ -11,6 +11,7 @@
 <body>
 <div id="root" class="phone"></div>
 
+<script src="/geo.js"></script>
 <script>
 function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
@@ -88,9 +89,14 @@ function signIn(info, error = '') {
   btn.addEventListener('click', async () => {
     btn.disabled = true; msg.textContent = '';
     try {
+      let location;
+      if (info.location) {
+        msg.textContent = 'Checking your location…';
+        location = await getPosition();
+      }
       const view = await api(`/api/quizzes/${quizId}/start`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: name.value, index: idx.value }),
+        body: JSON.stringify({ name: name.value, index: idx.value, location }),
       });
       store.set('qm:attempt:' + quizId, view.attemptId);
       resume(view);
@@ -103,6 +109,7 @@ function signIn(info, error = '') {
       h('p', { class: 'muted', style: 'margin:0' }, `${info.count} question${info.count === 1 ? '' : 's'} · ${info.minutes} minutes. The timer starts when you press Start.`),
       info.closed ? h('div', { class: 'err' }, 'This quiz is closed.') : [
         info.classList && h('div', { class: 'notice' }, 'Use your name and index number as they appear on the class list.'),
+        info.location && h('div', { class: 'notice' }, 'You must be near the class to start. Allow location when your phone asks. Your position is only checked, not saved.'),
         h('label', { class: 'field', for: 'n' }, 'Full name', name),
         h('label', { class: 'field', for: 'i' }, 'Index number', idx),
         msg, btn,

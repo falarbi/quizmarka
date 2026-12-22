@@ -9,6 +9,7 @@ Lecturers set a quiz (with the marking scheme built in), students scan a QR code
 - **Marking**: multiple choice is exact. Short answers ignore capital letters, punctuation and extra spaces, and any listed accepted answer counts.
 - **Review and re-marking** (lecturer page): class summary and per-question statistics, accept another answer or option and re-mark everyone, give everyone the marks for a faulty question, and set one student's mark by hand (half marks allowed). Hand-set marks survive re-marking.
 - **Class list** (optional): paste index numbers and names, or choose a CSV file. Only listed students can start, and the CSV download also shows who did not.
+- **Location check** (optional): students must be within a chosen range of the classroom to start. Phone location can be imprecise indoors and can be faked, so treat it as a deterrent. Student positions are not stored.
 - **Answers never reach students.** The marking scheme stays on the server.
 - One attempt per index number. A late submission (over a minute past the deadline) is flagged "Late" in the results.
 
@@ -40,6 +41,7 @@ In Cloudflare, add two **secrets** to the Worker (Settings, Variables and Secret
 `npx wrangler d1 execute quizmarka --remote --file=migrations/0002_overrides.sql`
 `npx wrangler d1 execute quizmarka --remote --file=migrations/0003_sign_in.sql`
 `npx wrangler d1 execute quizmarka --remote --file=migrations/0004_class_list.sql`
+`npx wrangler d1 execute quizmarka --remote --file=migrations/0005_location.sql`
 
 ## Not built yet
 
