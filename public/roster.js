@@ -1,17 +1,49 @@
 // Class list: the paste box, and the lecturer's "Class list" tab. Uses h() and api() from index.html.
 function rosterInput(value, onInput) {
-  const area = h('textarea', { 'aria-label': 'Class list', placeholder: '1234567, Ama Mensah\n1234568, Kofi Boateng', value, oninput: () => onInput(area.value) });
+  const count = h('span', { class: 'count', role: 'status' });
+  const problem = h('div', { class: 'err', role: 'alert' });
+  const clear = h('button', { type: 'button', class: 'small', onclick: () => set('') }, 'Clear');
+  const area = h('textarea', { 'aria-label': 'Class list', rows: '6', placeholder: '1234567, Ama Mensah\n1234568, Kofi Boateng', value, oninput: () => changed() });
+
+  // Lines with a number in them, so a "Name, Index number" heading is not counted.
+  function changed() {
+    const n = area.value.split('\n').filter((line) => /\d/.test(line)).length;
+    count.textContent = n === 1 ? '1 student' : `${n} students`;
+    count.classList.toggle('some', n > 0);
+    clear.hidden = !area.value;
+    problem.textContent = '';
+    onInput(area.value);
+  }
+  function set(text) { area.value = text; changed(); }
+  async function read(chosen) {
+    if (!chosen) return;
+    if (!/\.(csv|txt)$/i.test(chosen.name)) {
+      problem.textContent = 'That file type cannot be read. In Excel, use Save As and choose CSV, or copy the two columns and paste them.';
+      return;
+    }
+    set(await chosen.text());
+  }
+
   const file = h('input', {
-    type: 'file', accept: '.csv,.txt,text/csv,text/plain', 'aria-label': 'Choose a CSV file',
-    onchange: async () => {
-      if (!file.files[0]) return;
-      area.value = await file.files[0].text();
-      onInput(area.value);
-    },
+    type: 'file', class: 'vh', accept: '.csv,.txt,text/csv,text/plain', 'aria-label': 'Upload a CSV file',
+    onchange: async () => { await read(file.files[0]); file.value = ''; },
   });
+  const drop = h('label', {
+    class: 'drop',
+    ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); },
+    ondragleave: () => drop.classList.remove('over'),
+    ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); read(e.dataTransfer.files[0]); },
+  }, file, h('strong', {}, 'Upload a CSV file'), h('span', { class: 'muted' }, 'Tap to choose, or drag it here'));
+
+  changed();
   return h('div', { class: 'stack' },
-    h('div', { class: 'muted' }, 'One student per line: index number and name. Paste two columns from Excel, or choose a CSV file.'),
-    area, file);
+    h('div', { class: 'muted' }, 'Only the students on this list will be able to start the quiz.'),
+    drop,
+    h('div', { class: 'or muted' }, 'or paste from Excel'),
+    area,
+    h('div', { class: 'row between' }, count, clear),
+    h('div', { class: 'muted hint' }, 'One student per line: index number, then name.'),
+    problem);
 }
 
 function createRoster({ id, key }) {

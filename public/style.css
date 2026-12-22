@@ -110,3 +110,17 @@ header.top button.primary { background: var(--gold); border-color: var(--gold); 
 .choice::before { content: counter(choice, upper-alpha) / ''; flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--tint); color: var(--navy); font-weight: 700; }
 .choice[aria-pressed=true]::before { background: var(--blue); color: #fff; }
 .card .card { box-shadow: none; }
+
+/* class list */
+.drop { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 18px 12px; text-align: center; border: 2px dashed var(--line-strong); border-radius: 12px; cursor: pointer; }
+.drop strong { color: var(--blue); }
+.drop strong::before { content: '↑ ' / ''; }
+.drop:hover, .drop.over { border-color: var(--blue); background: var(--tint); }
+.drop:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.or { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.count { padding: 4px 12px; border-radius: 999px; background: var(--line); font-weight: 600; }
+.count.some { background: var(--green-tint); color: var(--green); }
+.hint { font-size: 13px; }
+button[hidden] { display: none; }
