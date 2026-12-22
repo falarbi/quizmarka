@@ -17,6 +17,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="/review.js"></script>
+<script src="/account.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -83,7 +84,8 @@ function renderBuilder() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.shuffle, onchange: (e) => (state.shuffle = e.target.checked) }), 'Shuffle questions and options'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.showScore, onchange: (e) => (state.showScore = e.target.checked) }), 'Show score to students'),
       h('p', { class: 'muted', style: 'margin:0' }, 'One attempt per index number is always on.'),
-      h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} marks`)),
+      h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'}`)),
+    account.card,
     savedQuizzesCard(),
   );
   $app.replaceChildren(main, side);
@@ -252,6 +254,8 @@ function renderDashboard(id, key) {
 }
 
 // ---------- start ----------
+const account = createAccount();
+account.load();
 const params = new URLSearchParams(location.search);
 if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));
 else renderBuilder();

@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
   show_score INTEGER NOT NULL DEFAULT 0,
   closed INTEGER NOT NULL DEFAULT 0,
   data TEXT NOT NULL,          -- questions with answers (never sent to students)
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  owner TEXT                   -- email of the signed-in lecturer, if any
 );
 
 CREATE TABLE IF NOT EXISTS attempts (
@@ -26,3 +27,8 @@ CREATE TABLE IF NOT EXISTS attempts (
 );
 
 CREATE INDEX IF NOT EXISTS attempts_quiz ON attempts (quiz_id);
+
+CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes (owner);
+CREATE TABLE IF NOT EXISTS login_codes (email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, guesses INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS code_sends (email TEXT NOT NULL, address TEXT NOT NULL, sent_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at INTEGER NOT NULL);

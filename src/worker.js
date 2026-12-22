@@ -1,6 +1,7 @@
 import { markAnswers, makeMarker } from './mark.js';
 import { editScheme, buildReview, buildCsv, safeParse } from './review.js';
 import { validateQuiz } from './validate.js';
+import { handleAuth, signedInEmail } from './auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -76,16 +77,48 @@ async function handleApi(request, env, url) {
   const method = request.method;
   const key = url.searchParams.get('key') || request.headers.get('x-lecturer-key') || '';
 
+  if (parts[1] === 'auth' && parts.length === 3) {
+    return handleAuth(request, env, parts[2], method === 'POST' ? await readBody(request) : {});
+  }
+
+  // The signed-in lecturer's quizzes
+  if (parts[1] === 'my') {
+    const email = await signedInEmail(request, env);
+    if (!email) return fail('Sign in first.', 401);
+    if (parts[2] === 'quizzes' && method === 'GET') {
+      const rows = await env.DB.prepare(
+        'SELECT id, title, admin_key AS key, created_at FROM quizzes WHERE owner = ? ORDER BY created_at DESC LIMIT 100',
+      )
+        .bind(email)
+        .all();
+      return json({ quizzes: rows.results || [] });
+    }
+    // Attach quizzes made before signing in. Knowing the lecturer key proves they are yours.
+    if (parts[2] === 'claim' && method === 'POST') {
+      const body = await readBody(request);
+      let added = 0;
+      for (const item of (Array.isArray(body.quizzes) ? body.quizzes : []).slice(0, 30)) {
+        const done = await env.DB.prepare('UPDATE quizzes SET owner = ? WHERE id = ? AND admin_key = ? AND owner IS NULL')
+          .bind(email, String(item?.id ?? ''), String(item?.key ?? ''))
+          .run();
+        added += done.meta.changes;
+      }
+      return json({ added });
+    }
+    return fail('Not found.', 404);
+  }
+
   // Create a quiz
   if (parts.length === 2 && parts[1] === 'quizzes' && method === 'POST') {
     const { quiz, error } = validateQuiz(await readBody(request));
     if (error) return fail(error);
     const id = randomId(6);
     const adminKey = randomId(24);
+    const owner = await signedInEmail(request, env);
     await env.DB.prepare(
-      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at) VALUES (?,?,?,?,?,?,0,?,?)',
+      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner) VALUES (?,?,?,?,?,?,0,?,?,?)',
     )
-      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now())
+      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now(), owner)
       .run();
     return json({ id, adminKey });
   }
