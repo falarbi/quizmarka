@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
   closed INTEGER NOT NULL DEFAULT 0,
   data TEXT NOT NULL,          -- questions with answers (never sent to students)
   created_at INTEGER NOT NULL,
-  owner TEXT                   -- email of the signed-in lecturer, if any
+  owner TEXT,                  -- email of the signed-in lecturer, if any
+  roster TEXT                  -- optional class list, {INDEX: name}
 );
 
 CREATE TABLE IF NOT EXISTS attempts (

@@ -1,6 +1,7 @@
 import { markAnswers, makeMarker } from './mark.js';
 import { editScheme, buildReview, buildCsv, safeParse } from './review.js';
 import { validateQuiz } from './validate.js';
+import { parseRoster, nameMatches, normalizeIndex } from './roster.js';
 import { handleAuth, signedInEmail } from './auth.js';
 
 const json = (data, status = 200) =>
@@ -110,15 +111,18 @@ async function handleApi(request, env, url) {
 
   // Create a quiz
   if (parts.length === 2 && parts[1] === 'quizzes' && method === 'POST') {
-    const { quiz, error } = validateQuiz(await readBody(request));
+    const body = await readBody(request);
+    const { quiz, error } = validateQuiz(body);
     if (error) return fail(error);
+    const list = parseRoster(body.roster);
+    if (list.error) return fail(list.error);
     const id = randomId(6);
     const adminKey = randomId(24);
     const owner = await signedInEmail(request, env);
     await env.DB.prepare(
-      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner) VALUES (?,?,?,?,?,?,0,?,?,?)',
+      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner, roster) VALUES (?,?,?,?,?,?,0,?,?,?,?)',
     )
-      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now(), owner)
+      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now(), owner, list.roster && JSON.stringify(list.roster))
       .run();
     return json({ id, adminKey });
   }
@@ -135,6 +139,7 @@ async function handleApi(request, env, url) {
         minutes: quiz.minutes,
         count: JSON.parse(quiz.data).length,
         closed: !!quiz.closed,
+        classList: !!quiz.roster,
       });
     }
 
@@ -144,9 +149,15 @@ async function handleApi(request, env, url) {
       if (!quiz) return fail('Quiz not found.', 404);
       if (quiz.closed) return fail('This quiz is closed.', 403);
       const body = await readBody(request);
-      const name = String(body.name ?? '').trim().slice(0, 80);
-      const index = String(body.index ?? '').replace(/\s+/g, '').toUpperCase().slice(0, 30);
+      let name = String(body.name ?? '').trim().slice(0, 80);
+      const index = normalizeIndex(body.index);
       if (!name || !index) return fail('Enter your name and index number.');
+      if (quiz.roster) {
+        const roster = safeParse(quiz.roster, {});
+        if (!Object.hasOwn(roster, index)) return fail('This index number is not on the class list. Check it, or tell your lecturer.', 403);
+        if (!nameMatches(name, roster[index])) return fail('That name does not match this index number. Use your name as registered.', 403);
+        name = roster[index];
+      }
       const attemptId = randomId(16);
       const startedAt = Date.now();
       try {
@@ -183,13 +194,32 @@ async function handleApi(request, env, url) {
       const { quiz, response } = await requireAdmin(env, id, key);
       if (response) return response;
       const rows = await env.DB.prepare('SELECT * FROM attempts WHERE quiz_id = ? ORDER BY idx').bind(id).all();
-      return new Response(buildCsv(JSON.parse(quiz.data), rows.results || []), {
+      return new Response(buildCsv(JSON.parse(quiz.data), rows.results || [], safeParse(quiz.roster, {})), {
         headers: {
           'content-type': 'text/csv; charset=utf-8',
           'content-disposition': `attachment; filename="${quiz.id}-results.csv"`,
           'cache-control': 'no-store',
         },
       });
+    }
+
+    // Lecturer: view or replace the class list
+    if (parts[3] === 'roster' && (method === 'GET' || method === 'POST')) {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      if (method === 'POST') {
+        const list = parseRoster((await readBody(request)).text);
+        if (list.error) return fail(list.error);
+        await env.DB.prepare('UPDATE quizzes SET roster = ? WHERE id = ?')
+          .bind(list.roster && JSON.stringify(list.roster), id)
+          .run();
+        return json({ count: list.count });
+      }
+      const rows = await env.DB.prepare('SELECT name, idx FROM attempts WHERE quiz_id = ?').bind(id).all();
+      const students = Object.entries(safeParse(quiz.roster, {}))
+        .map(([idx, name]) => ({ idx, name }))
+        .sort((a, b) => a.idx.localeCompare(b.idx));
+      return json({ students, started: rows.results || [] });
     }
 
     // Lecturer: class summary and per-question statistics

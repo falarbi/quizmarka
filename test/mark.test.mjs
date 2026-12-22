@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { markAnswers, norm } from '../src/mark.js';
 import { validateQuiz } from '../src/validate.js';
 import { editScheme, buildReview, buildCsv } from '../src/review.js';
+import { parseRoster, nameMatches } from '../src/roster.js';
 
 const questions = [
   { type: 'mcq', text: 'q1', options: ['a', 'b', 'c'], correct: 0, marks: 1 },
@@ -80,4 +81,14 @@ test('review statistics and CSV', () => {
   const csv = buildCsv(questions, rows);
   assert.match(csv, /"Q1 \(1\)","Q2 \(2\)"/);
   assert.match(csv, /"'=B"/);
+});
+
+test('class list accepts common layouts and rejects bad lines', () => {
+  const r = parseRoster('Name,Index number\n1234 567, Ama Mensah\nKofi Boateng\t999\n3,"Esi Owusu",5550001\n777 Yaw Addo\nMensah, Akua, 888');
+  assert.deepEqual(r.roster, { 1234567: 'Ama Mensah', 999: 'Kofi Boateng', 5550001: 'Esi Owusu', 777: 'Yaw Addo', 888: 'Mensah Akua' });
+  assert.equal(parseRoster('').roster, null);
+  assert.ok(parseRoster('1, A B\n1, C D').error);
+  assert.ok(parseRoster('12 Ama\nKofi').error);
+  assert.ok(nameMatches('mensah ama', 'Ama K. Mensah'));
+  assert.ok(!nameMatches('Kofi Boateng', 'Ama Mensah'));
 });

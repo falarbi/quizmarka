@@ -102,6 +102,7 @@ function signIn(info, error = '') {
       h('h1', {}, info.title),
       h('p', { class: 'muted', style: 'margin:0' }, `${info.count} question${info.count === 1 ? '' : 's'} · ${info.minutes} minutes. The timer starts when you press Start.`),
       info.closed ? h('div', { class: 'err' }, 'This quiz is closed.') : [
+        info.classList && h('div', { class: 'notice' }, 'Use your name and index number as they appear on the class list.'),
         h('label', { class: 'field', for: 'n' }, 'Full name', name),
         h('label', { class: 'field', for: 'i' }, 'Index number', idx),
         msg, btn,

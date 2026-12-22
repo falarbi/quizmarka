@@ -134,7 +134,7 @@ const csvCell = (v) => {
   return '"' + s.replace(/"/g, '""') + '"';
 };
 
-export function buildCsv(questions, rows) {
+export function buildCsv(questions, rows, roster = {}) {
   const marker = makeMarker(questions);
   const header = ['Name', 'Index number', 'Score', 'Out of', 'Status', ...questions.map((q, i) => `Q${i + 1} (${q.marks})`)];
   const lines = [header];
@@ -149,6 +149,10 @@ export function buildCsv(questions, rows) {
       !done ? 'Not submitted' : r.late ? 'Submitted late' : 'Submitted',
       ...questions.map((q, i) => (done ? detail[i].marks : '')),
     ]);
+  }
+  const started = new Set(rows.map((r) => r.idx));
+  for (const [idx, name] of Object.entries(roster)) {
+    if (!started.has(idx)) lines.push([name, idx, '', '', 'Did not start', ...questions.map(() => '')]);
   }
   return lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

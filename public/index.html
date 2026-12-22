@@ -17,6 +17,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="/review.js"></script>
+<script src="/roster.js"></script>
 <script src="/account.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
@@ -49,7 +50,7 @@ async function api(path, options) {
 // ---------- builder ----------
 const newMcq = () => ({ type: 'mcq', text: '', options: ['', '', '', ''], correct: 0, marks: 1 });
 const newShort = () => ({ type: 'short', text: '', acceptedText: '', marks: 1 });
-const state = { title: '', minutes: 10, shuffle: true, showScore: false, questions: [newMcq()] };
+const state = { title: '', minutes: 10, shuffle: true, showScore: false, roster: '', questions: [newMcq()] };
 let publishing = false;
 let message = '';
 
@@ -85,6 +86,9 @@ function renderBuilder() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.showScore, onchange: (e) => (state.showScore = e.target.checked) }), 'Show score to students'),
       h('p', { class: 'muted', style: 'margin:0' }, 'One attempt per index number is always on.'),
       h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'}`)),
+    h('div', { class: 'card' },
+      h('h2', {}, 'Class list (optional)'),
+      rosterInput(state.roster, (v) => (state.roster = v))),
     account.card,
     savedQuizzesCard(),
   );
@@ -150,7 +154,7 @@ async function publish() {
     const out = await api('/api/quizzes', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ title: state.title, minutes: Number(state.minutes), shuffle: state.shuffle, showScore: state.showScore, questions }),
+      body: JSON.stringify({ title: state.title, minutes: Number(state.minutes), shuffle: state.shuffle, showScore: state.showScore, roster: state.roster, questions }),
     });
     save({ id: out.id, key: out.adminKey, title: state.title.trim() });
     history.replaceState(null, '', `/?quiz=${out.id}&key=${out.adminKey}`);
@@ -178,13 +182,15 @@ function renderDashboard(id, key) {
   $top.replaceChildren(h('button', { onclick: () => { history.replaceState(null, '', '/'); renderBuilder(); } }, 'New quiz'));
 
   const review = createReview({ id, key, onChange: () => refresh() });
-  const panels = { 'Live results': resultsBox, Questions: review.questionsBox, Students: review.studentsBox };
+  const roster = createRoster({ id, key });
+  const panels = { 'Live results': resultsBox, Questions: review.questionsBox, Students: review.studentsBox, 'Class list': roster.box };
   const tabs = Object.keys(panels).map((name) => h('button', { class: 'tab', onclick: () => showTab(name) }, name));
   function showTab(name) {
     for (const [n, box] of Object.entries(panels)) box.hidden = n !== name;
     for (const t of tabs) t.setAttribute('aria-pressed', String(t.textContent === name));
     review.flash('');
-    if (name !== 'Live results') review.load();
+    if (name === 'Class list') roster.load();
+    else if (name !== 'Live results') review.load();
   }
 
   $app.replaceChildren(
