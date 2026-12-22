@@ -1,4 +1,5 @@
-name = "quizmarka"
+name = "quikmarka"
+workers_dev = true
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 
