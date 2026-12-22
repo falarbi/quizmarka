@@ -64,12 +64,14 @@ function renderBuilder() {
   const questionCards = state.questions.map((q, i) => questionCard(q, i));
 
   const main = h('section', { class: 'col-main' },
-    h('h1', {}, 'Set up your quiz'),
+    h('div', {},
+      h('h1', {}, 'Set up your quiz'),
+      h('p', { class: 'muted lead' }, 'Write your questions, tick the answers, show the QR code. Marking is automatic.')),
     h('label', { class: 'field' }, 'Quiz title',
       h('input', { type: 'text', value: state.title, placeholder: 'e.g. Supply Chain Management: Quiz 1', oninput: (e) => (state.title = e.target.value) })),
-    h('div', { class: 'row' },
-      h('button', { class: 'primary', disabled: true, 'aria-pressed': 'true' }, 'Write questions'),
-      h('button', { disabled: true, title: 'Coming soon' }, 'Generate from slides (coming soon)')),
+    h('div', { class: 'segment' },
+      h('span', { class: 'on' }, 'Write questions'),
+      h('span', {}, 'Generate from slides · coming soon')),
     questionCards,
     h('div', { class: 'row' },
       h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
@@ -87,21 +89,28 @@ function renderBuilder() {
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.showScore, onchange: (e) => (state.showScore = e.target.checked) }), 'Show score to students'),
       h('p', { class: 'muted', style: 'margin:0' }, 'One attempt per index number is always on.'),
       h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'}`)),
-    h('div', { class: 'card' },
-      h('h2', {}, 'Class list (optional)'),
-      rosterInput(state.roster, (v) => (state.roster = v))),
-    h('div', { class: 'card' },
-      h('h2', {}, 'Location check (optional)'),
-      locationPicker(state.geo, (v) => (state.geo = v))),
+    optional('roster', 'Class list', rosterInput(state.roster, (v) => (state.roster = v))),
+    optional('geo', 'Location check', locationPicker(state.geo, (v) => (state.geo = v))),
     account.card,
     savedQuizzesCard(),
   );
   $app.replaceChildren(main, side);
 }
 
+// A folded-away optional setting. Remembers whether it was open when the page redraws.
+const opened = new Set();
+function optional(name, title, content) {
+  const el = h('details', { class: 'card fold', open: opened.has(name), ontoggle: () => (el.open ? opened.add(name) : opened.delete(name)) },
+    h('summary', {}, h('h2', {}, title), h('span', { class: 'tag' }, 'Optional')),
+    content);
+  return el;
+}
+
 function questionCard(q, i) {
   const header = h('div', { class: 'row between' },
-    h('strong', {}, `Question ${i + 1} · ${q.type === 'mcq' ? 'Multiple choice' : 'Short answer'}`),
+    h('div', { class: 'row' },
+      h('span', { class: 'num', 'aria-hidden': 'true' }, i + 1),
+      h('strong', {}, `Question ${i + 1} · ${q.type === 'mcq' ? 'Multiple choice' : 'Short answer'}`)),
     h('div', { class: 'row' },
       h('label', { class: 'row muted', style: 'gap:6px' }, 'Marks',
         h('input', { type: 'number', min: '1', max: '20', value: q.marks, style: 'width:70px', oninput: (e) => { q.marks = e.target.value; } })),

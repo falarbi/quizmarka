@@ -105,8 +105,9 @@ function signIn(info, error = '') {
   screen(
     h('header', {}, brandEl()),
     h('main', {},
-      h('h1', {}, info.title),
-      h('p', { class: 'muted', style: 'margin:0' }, `${info.count} question${info.count === 1 ? '' : 's'} · ${info.minutes} minutes. The timer starts when you press Start.`),
+      h('div', { class: 'hero' },
+        h('h1', {}, info.title),
+        h('p', {}, `${info.count} question${info.count === 1 ? '' : 's'} · ${info.minutes} minutes. The timer starts when you press Start.`)),
       info.closed ? h('div', { class: 'err' }, 'This quiz is closed.') : [
         info.classList && h('div', { class: 'notice' }, 'Use your name and index number as they appear on the class list.'),
         info.location && h('div', { class: 'notice' }, 'You must be near the class to start. Allow location when your phone asks. Your position is only checked, not saved.'),
