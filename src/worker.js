@@ -1,0 +1,234 @@
+import { markAnswers } from './mark.js';
+import { validateQuiz } from './validate.js';
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+const fail = (message, status = 400) => json({ error: message }, status);
+
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const randomId = (n) => {
+  const bytes = new Uint8Array(n);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => ALPHABET[b % ALPHABET.length]).join('');
+};
+
+// Compare secrets without leaking where they differ.
+const sameSecret = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+};
+
+const GRACE_MS = 60 * 1000; // allow a minute for slow phones before flagging a late submission
+
+async function readBody(request) {
+  const text = await request.text();
+  if (text.length > 300000) throw new Error('Request too large.');
+  return JSON.parse(text);
+}
+
+// What a student may see: no answers.
+function publicQuestions(questions) {
+  return questions.map((q) =>
+    q.type === 'mcq'
+      ? { type: 'mcq', text: q.text, options: q.options, marks: q.marks }
+      : { type: 'short', text: q.text, marks: q.marks },
+  );
+}
+
+async function getQuiz(env, id) {
+  return env.DB.prepare('SELECT * FROM quizzes WHERE id = ?').bind(id).first();
+}
+
+async function requireAdmin(env, id, key) {
+  const quiz = await getQuiz(env, id);
+  if (!quiz) return { response: fail('Quiz not found.', 404) };
+  if (!sameSecret(quiz.admin_key, key || '')) return { response: fail('Wrong lecturer key.', 403) };
+  return { quiz };
+}
+
+function attemptView(attempt, quiz) {
+  const questions = JSON.parse(quiz.data);
+  const deadline = attempt.started_at + quiz.minutes * 60 * 1000;
+  const view = {
+    attemptId: attempt.id,
+    title: quiz.title,
+    shuffle: !!quiz.shuffle,
+    deadline,
+    serverNow: Date.now(),
+    submitted: !!attempt.submitted_at,
+    questions: publicQuestions(questions),
+  };
+  if (attempt.submitted_at && quiz.show_score) {
+    view.score = attempt.score;
+    view.total = attempt.total;
+  }
+  return view;
+}
+
+const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
+  return '"' + s.replace(/"/g, '""') + '"';
+};
+
+async function handleApi(request, env, url) {
+  const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
+  const method = request.method;
+  const key = url.searchParams.get('key') || request.headers.get('x-lecturer-key') || '';
+
+  // Create a quiz
+  if (parts.length === 2 && parts[1] === 'quizzes' && method === 'POST') {
+    const { quiz, error } = validateQuiz(await readBody(request));
+    if (error) return fail(error);
+    const id = randomId(6);
+    const adminKey = randomId(24);
+    await env.DB.prepare(
+      'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at) VALUES (?,?,?,?,?,?,0,?,?)',
+    )
+      .bind(id, adminKey, quiz.title, quiz.minutes, quiz.shuffle, quiz.showScore, JSON.stringify(quiz.questions), Date.now())
+      .run();
+    return json({ id, adminKey });
+  }
+
+  if (parts[1] === 'quizzes' && parts[2]) {
+    const id = parts[2];
+
+    // Public info for the student's first screen
+    if (parts.length === 3 && method === 'GET') {
+      const quiz = await getQuiz(env, id);
+      if (!quiz) return fail('Quiz not found.', 404);
+      return json({
+        title: quiz.title,
+        minutes: quiz.minutes,
+        count: JSON.parse(quiz.data).length,
+        closed: !!quiz.closed,
+      });
+    }
+
+    // Student starts: name + index number
+    if (parts[3] === 'start' && method === 'POST') {
+      const quiz = await getQuiz(env, id);
+      if (!quiz) return fail('Quiz not found.', 404);
+      if (quiz.closed) return fail('This quiz is closed.', 403);
+      const body = await readBody(request);
+      const name = String(body.name ?? '').trim().slice(0, 80);
+      const index = String(body.index ?? '').replace(/\s+/g, '').toUpperCase().slice(0, 30);
+      if (!name || !index) return fail('Enter your name and index number.');
+      const attemptId = randomId(16);
+      const startedAt = Date.now();
+      try {
+        await env.DB.prepare(
+          'INSERT INTO attempts (id, quiz_id, name, idx, started_at, late) VALUES (?,?,?,?,?,0)',
+        )
+          .bind(attemptId, id, name, index, startedAt)
+          .run();
+      } catch (e) {
+        if (String(e.message).includes('UNIQUE')) {
+          return fail('This index number has already started this quiz. Tell your lecturer if this is a mistake.', 409);
+        }
+        throw e;
+      }
+      const attempt = { id: attemptId, started_at: startedAt, submitted_at: null };
+      return json(attemptView(attempt, quiz));
+    }
+
+    // Lecturer: results
+    if (parts[3] === 'results' && method === 'GET') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const rows = await env.DB.prepare(
+        'SELECT name, idx, started_at, submitted_at, score, total, late FROM attempts WHERE quiz_id = ? ORDER BY idx',
+      )
+        .bind(id)
+        .all();
+      const attempts = rows.results || [];
+      const total = JSON.parse(quiz.data).reduce((s, q) => s + q.marks, 0);
+      return json({ title: quiz.title, closed: !!quiz.closed, total, attempts });
+    }
+
+    if (parts[3] === 'results.csv' && method === 'GET') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const rows = await env.DB.prepare(
+        'SELECT name, idx, submitted_at, score, total, late FROM attempts WHERE quiz_id = ? ORDER BY idx',
+      )
+        .bind(id)
+        .all();
+      const lines = [['Name', 'Index number', 'Score', 'Out of', 'Status'].map(csvCell).join(',')];
+      for (const r of rows.results || []) {
+        const status = !r.submitted_at ? 'Not submitted' : r.late ? 'Submitted late' : 'Submitted';
+        lines.push([r.name, r.idx, r.submitted_at ? r.score : '', r.submitted_at ? r.total : '', status].map(csvCell).join(','));
+      }
+      return new Response(lines.join('\r\n') + '\r\n', {
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="${quiz.id}-results.csv"`,
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
+    // Lecturer: close / reopen
+    if ((parts[3] === 'close' || parts[3] === 'open') && method === 'POST') {
+      const { response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      await env.DB.prepare('UPDATE quizzes SET closed = ? WHERE id = ?')
+        .bind(parts[3] === 'close' ? 1 : 0, id)
+        .run();
+      return json({ closed: parts[3] === 'close' });
+    }
+  }
+
+  if (parts[1] === 'attempts' && parts[2]) {
+    const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE id = ?').bind(parts[2]).first();
+    if (!attempt) return fail('Attempt not found.', 404);
+    const quiz = await getQuiz(env, attempt.quiz_id);
+
+    // Reload after a refresh
+    if (parts.length === 3 && method === 'GET') return json(attemptView(attempt, quiz));
+
+    // Student submits
+    if (parts[3] === 'submit' && method === 'POST') {
+      if (attempt.submitted_at) return json(attemptView(attempt, quiz));
+      const body = await readBody(request);
+      const questions = JSON.parse(quiz.data);
+      const answers = (Array.isArray(body.answers) ? body.answers : []).slice(0, questions.length).map((a) =>
+        typeof a === 'string' ? a.slice(0, 500) : Number.isInteger(a) ? a : null,
+      );
+      const { score, total } = markAnswers(questions, answers);
+      const now = Date.now();
+      const late = now > attempt.started_at + quiz.minutes * 60 * 1000 + GRACE_MS ? 1 : 0;
+      await env.DB.prepare(
+        'UPDATE attempts SET submitted_at = ?, answers = ?, score = ?, total = ?, late = ? WHERE id = ? AND submitted_at IS NULL',
+      )
+        .bind(now, JSON.stringify(answers), score, total, late, attempt.id)
+        .run();
+      const saved = await env.DB.prepare('SELECT * FROM attempts WHERE id = ?').bind(attempt.id).first();
+      return json(attemptView(saved, quiz));
+    }
+  }
+
+  return fail('Not found.', 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await handleApi(request, env, url);
+      } catch (e) {
+        if (e instanceof SyntaxError) return fail('Bad request.');
+        if (e && e.message === 'Request too large.') return fail(e.message, 413);
+        console.error(e);
+        return fail('Something went wrong on the server.', 500);
+      }
+    }
+    return env.ASSETS.fetch(request);
+  },
+};

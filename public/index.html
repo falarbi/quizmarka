@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizMarka for lecturers</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">QuizMarka</div>
+  <div id="topActions" class="row"></div>
+</header>
+<div id="app" class="wrap"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = v;
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    e.append(kid);
+  }
+  return e;
+}
+const $app = document.getElementById('app');
+const $top = document.getElementById('topActions');
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+
+// ---------- builder ----------
+const newMcq = () => ({ type: 'mcq', text: '', options: ['', '', '', ''], correct: 0, marks: 1 });
+const newShort = () => ({ type: 'short', text: '', acceptedText: '', marks: 1 });
+const state = { title: '', minutes: 10, shuffle: true, showScore: false, questions: [newMcq()] };
+let publishing = false;
+let message = '';
+
+function renderBuilder() {
+  clearTimer();
+  $top.replaceChildren(
+    h('button', { class: 'primary', disabled: publishing, onclick: publish }, publishing ? 'Publishing…' : 'Publish and get QR code'),
+  );
+
+  const questionCards = state.questions.map((q, i) => questionCard(q, i));
+
+  const main = h('section', { class: 'col-main' },
+    h('h1', {}, 'Set up your quiz'),
+    h('label', { class: 'field' }, 'Quiz title',
+      h('input', { type: 'text', value: state.title, placeholder: 'e.g. Supply Chain Management: Quiz 1', oninput: (e) => (state.title = e.target.value) })),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', disabled: true, 'aria-pressed': 'true' }, 'Write questions'),
+      h('button', { disabled: true, title: 'Coming soon' }, 'Generate from slides (coming soon)')),
+    questionCards,
+    h('div', { class: 'row' },
+      h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
+      h('button', { class: 'ghost', onclick: () => { state.questions.push(newShort()); renderBuilder(); } }, '+ Short answer')),
+    message && h('div', { class: 'err', role: 'alert' }, message),
+  );
+
+  const totalMarks = state.questions.reduce((s, q) => s + (Number(q.marks) || 0), 0);
+  const side = h('aside', { class: 'col-side' },
+    h('div', { class: 'card' },
+      h('h2', {}, 'Settings'),
+      h('label', { class: 'field' }, 'Time limit (minutes)',
+        h('input', { type: 'number', min: '1', max: '180', value: state.minutes, oninput: (e) => (state.minutes = e.target.value) })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.shuffle, onchange: (e) => (state.shuffle = e.target.checked) }), 'Shuffle questions and options'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.showScore, onchange: (e) => (state.showScore = e.target.checked) }), 'Show score to students'),
+      h('p', { class: 'muted', style: 'margin:0' }, 'One attempt per index number is always on.'),
+      h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} marks`)),
+    savedQuizzesCard(),
+  );
+  $app.replaceChildren(main, side);
+}
+
+function questionCard(q, i) {
+  const header = h('div', { class: 'row between' },
+    h('strong', {}, `Question ${i + 1} · ${q.type === 'mcq' ? 'Multiple choice' : 'Short answer'}`),
+    h('div', { class: 'row' },
+      h('label', { class: 'row muted', style: 'gap:6px' }, 'Marks',
+        h('input', { type: 'number', min: '1', max: '20', value: q.marks, style: 'width:70px', oninput: (e) => { q.marks = e.target.value; } })),
+      h('button', { class: 'small danger', 'aria-label': `Remove question ${i + 1}`, onclick: () => { state.questions.splice(i, 1); if (!state.questions.length) state.questions.push(newMcq()); renderBuilder(); } }, 'Remove')));
+
+  const text = h('label', { class: 'field' }, 'Question',
+    h('textarea', { oninput: (e) => (q.text = e.target.value) }, q.text));
+
+  let answers;
+  if (q.type === 'mcq') {
+    answers = h('div', { class: 'card', style: 'padding:0;border:0;gap:8px' },
+      h('div', { class: 'muted' }, 'Options. Tick the correct one.'),
+      q.options.map((opt, j) =>
+        h('div', { class: 'opt' },
+          h('input', { type: 'radio', name: `correct-${i}`, 'aria-label': `Option ${j + 1} is correct`, checked: q.correct === j, onchange: () => (q.correct = j) }),
+          h('input', { type: 'text', value: opt, placeholder: `Option ${j + 1}`, 'aria-label': `Option ${j + 1}`, oninput: (e) => (q.options[j] = e.target.value) }))),
+      q.options.length < 6 && h('button', { class: 'small', onclick: () => { q.options.push(''); renderBuilder(); } }, '+ Add option'));
+  } else {
+    answers = h('label', { class: 'field' }, 'Accepted answers (one per line)',
+      h('textarea', { placeholder: 'Supply Chain Management\nSCM', oninput: (e) => (q.acceptedText = e.target.value) }, q.acceptedText),
+      h('span', { class: 'muted', style: 'font-weight:400' }, 'Capital letters, punctuation and extra spaces are ignored when marking.'));
+  }
+  return h('div', { class: 'card' }, header, text, answers);
+}
+
+function savedQuizzesCard() {
+  const list = loadSaved();
+  if (!list.length) return null;
+  return h('div', { class: 'card' },
+    h('h2', {}, 'My quizzes on this device'),
+    list.map((s) => h('a', { href: `/?quiz=${s.id}&key=${s.key}` }, `${s.title} (${s.id})`)));
+}
+
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem('qm:quizzes') || '[]'); } catch { return []; }
+}
+function save(entry) {
+  try {
+    const list = loadSaved().filter((s) => s.id !== entry.id);
+    list.unshift(entry);
+    localStorage.setItem('qm:quizzes', JSON.stringify(list.slice(0, 30)));
+  } catch { /* storage may be blocked; the lecturer link still works */ }
+}
+
+async function publish() {
+  message = '';
+  const questions = state.questions.map((q) =>
+    q.type === 'mcq'
+      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: Number(q.marks) }
+      : { type: 'short', text: q.text, accepted: q.acceptedText.split('\n'), marks: Number(q.marks) });
+  publishing = true;
+  renderBuilder();
+  try {
+    const out = await api('/api/quizzes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: state.title, minutes: Number(state.minutes), shuffle: state.shuffle, showScore: state.showScore, questions }),
+    });
+    save({ id: out.id, key: out.adminKey, title: state.title.trim() });
+    history.replaceState(null, '', `/?quiz=${out.id}&key=${out.adminKey}`);
+    publishing = false;
+    renderDashboard(out.id, out.adminKey);
+  } catch (e) {
+    publishing = false;
+    message = e.message;
+    renderBuilder();
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  }
+}
+
+// ---------- dashboard ----------
+let pollTimer = null;
+function clearTimer() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+function renderDashboard(id, key) {
+  const studentUrl = `${location.origin}/q.html?id=${id}`;
+  const qrBox = h('div', { class: 'qr' });
+  const resultsBox = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading results…'));
+  const statusLine = h('div', { class: 'muted' });
+  const closeBtn = h('button', {}, '…');
+
+  $top.replaceChildren(h('button', { onclick: () => { history.replaceState(null, '', '/'); renderBuilder(); } }, 'New quiz'));
+
+  $app.replaceChildren(
+    h('section', { class: 'col-main' },
+      h('h1', {}, 'Your quiz is live'),
+      h('div', { class: 'card' },
+        h('h2', {}, 'Show this to your class'),
+        qrBox,
+        h('div', { class: 'muted' }, 'Students scan the code, or open this link:'),
+        h('div', { class: 'mono' }, studentUrl),
+        h('div', { class: 'row' },
+          h('button', { onclick: async (e) => { try { await navigator.clipboard.writeText(studentUrl); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy failed'; } } }, 'Copy student link'))),
+      resultsBox),
+    h('aside', { class: 'col-side' },
+      h('div', { class: 'card' },
+        h('h2', {}, 'Controls'),
+        statusLine,
+        closeBtn,
+        h('a', { href: `/api/quizzes/${id}/results.csv?key=${key}` }, 'Download results (CSV, opens in Excel)')),
+      h('div', { class: 'notice' }, 'Keep this page\'s address private. It is your lecturer link and shows the results. On this device it is also saved under "My quizzes".')),
+  );
+
+  if (window.QRCode) new QRCode(qrBox, { text: studentUrl, width: 240, height: 240 });
+  else qrBox.append('QR code library did not load. Use the link instead.');
+
+  let closed = false;
+  closeBtn.addEventListener('click', async () => {
+    try {
+      const out = await api(`/api/quizzes/${id}/${closed ? 'open' : 'close'}?key=${key}`, { method: 'POST' });
+      closed = out.closed;
+      refresh();
+    } catch (e) { statusLine.textContent = e.message; }
+  });
+
+  async function refresh() {
+    try {
+      const r = await api(`/api/quizzes/${id}/results?key=${key}`);
+      closed = r.closed;
+      statusLine.textContent = closed ? 'Quiz is closed. New students cannot start.' : 'Quiz is open.';
+      closeBtn.textContent = closed ? 'Reopen quiz' : 'Close quiz (no new students)';
+      const done = r.attempts.filter((a) => a.submitted_at).length;
+      const rows = r.attempts.map((a) =>
+        h('tr', {},
+          h('td', {}, a.name),
+          h('td', {}, a.idx),
+          h('td', {}, a.submitted_at ? `${a.score} / ${a.total}` : '—'),
+          h('td', {}, !a.submitted_at ? 'Writing…' : a.late ? 'Late' : 'Submitted')));
+      resultsBox.replaceChildren(
+        h('h2', {}, `Results: ${r.title}`),
+        h('div', { class: 'muted' }, `${r.attempts.length} started · ${done} submitted · out of ${r.total} marks`),
+        r.attempts.length
+          ? h('div', { class: 'table-box' }, h('table', {},
+              h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Index number'), h('th', {}, 'Score'), h('th', {}, 'Status'))),
+              h('tbody', {}, rows)))
+          : h('p', { class: 'muted' }, 'No students yet. This list updates by itself.'));
+    } catch (e) {
+      resultsBox.replaceChildren(h('p', { class: 'err' }, e.message));
+    }
+  }
+  refresh();
+  clearTimer();
+  pollTimer = setInterval(refresh, 8000);
+}
+
+// ---------- start ----------
+const params = new URLSearchParams(location.search);
+if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));
+else renderBuilder();
+</script>
+</body>
+</html>

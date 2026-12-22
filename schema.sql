@@ -1,0 +1,27 @@
+CREATE TABLE IF NOT EXISTS quizzes (
+  id TEXT PRIMARY KEY,
+  admin_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  minutes INTEGER NOT NULL,
+  shuffle INTEGER NOT NULL DEFAULT 0,
+  show_score INTEGER NOT NULL DEFAULT 0,
+  closed INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,          -- questions with answers (never sent to students)
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id TEXT PRIMARY KEY,
+  quiz_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  idx TEXT NOT NULL,           -- index number
+  started_at INTEGER NOT NULL,
+  submitted_at INTEGER,
+  answers TEXT,
+  score INTEGER,
+  total INTEGER,
+  late INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (quiz_id, idx)        -- one attempt per index number
+);
+
+CREATE INDEX IF NOT EXISTS attempts_quiz ON attempts (quiz_id);
