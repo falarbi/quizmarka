@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { markAnswers, norm } from '../src/mark.js';
 import { validateQuiz } from '../src/validate.js';
+import { editScheme, buildReview, buildCsv } from '../src/review.js';
 
 const questions = [
   { type: 'mcq', text: 'q1', options: ['a', 'b', 'c'], correct: 0, marks: 1 },
@@ -39,4 +40,44 @@ test('validateQuiz accepts a good quiz and rejects bad ones', () => {
   assert.ok(validateQuiz({ ...good, questions: [{ type: 'mcq', text: 'x', options: ['a'], correct: 0, marks: 1 }] }).error);
   assert.ok(validateQuiz({ ...good, questions: [{ type: 'mcq', text: 'x', options: ['a', 'b'], correct: 5, marks: 1 }] }).error);
   assert.ok(validateQuiz({ ...good, questions: [{ type: 'short', text: 'x', accepted: [], marks: 1 }] }).error);
+});
+
+test('two correct options and "everyone gets the marks"', () => {
+  const two = [{ ...questions[0], alsoCorrect: [2] }, questions[1]];
+  assert.equal(markAnswers(two, [2, '']).score, 1);
+  const free = [questions[0], { ...questions[1], free: true }];
+  assert.equal(markAnswers(free, [1, '']).score, 2);
+});
+
+test('a mark set by hand wins, including half marks', () => {
+  const r = markAnswers(questions, [0, 'wrong'], { 1: { marks: 1.5, note: 'partly right' } });
+  assert.equal(r.score, 2.5);
+  assert.equal(r.detail[1].overridden, true);
+});
+
+test('accepting an answer changes the scheme, and the last one cannot be removed', () => {
+  const qs = structuredClone(questions);
+  assert.equal(editScheme(qs, { question: 1, action: 'accept', value: 'Supply Chain Mgmt' }), null);
+  assert.equal(markAnswers(qs, [1, 'supply chain mgmt.']).score, 2);
+  qs[1].accepted = ['SCM'];
+  assert.ok(editScheme(qs, { question: 1, action: 'unaccept', value: 'scm' }));
+  assert.ok(editScheme(qs, { question: 0, action: 'correct', set: [] }));
+  assert.ok(editScheme(qs, { question: 9, action: 'free' }));
+});
+
+test('review statistics and CSV', () => {
+  const rows = [
+    { id: 'a', name: 'A', idx: '1', submitted_at: 1, score: 3, total: 3, answers: '[0,"scm"]' },
+    { id: 'b', name: '=B', idx: '2', submitted_at: 1, score: 0, total: 3, answers: '[1,"logistics"]' },
+    { id: 'c', name: 'C', idx: '3', submitted_at: null },
+  ];
+  const r = buildReview(questions, rows);
+  assert.equal(r.summary.count, 2);
+  assert.equal(r.summary.average, 1.5);
+  assert.equal(r.questions[0].stats.pct, 50);
+  assert.deepEqual(r.questions[0].stats.options, [1, 1, 0]);
+  assert.equal(r.questions[1].stats.groups.length, 2);
+  const csv = buildCsv(questions, rows);
+  assert.match(csv, /"Q1 \(1\)","Q2 \(2\)"/);
+  assert.match(csv, /"'=B"/);
 });

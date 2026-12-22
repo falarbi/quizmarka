@@ -1,4 +1,5 @@
-import { markAnswers } from './mark.js';
+import { markAnswers, makeMarker } from './mark.js';
+import { editScheme, buildReview, buildCsv, safeParse } from './review.js';
 import { validateQuiz } from './validate.js';
 
 const json = (data, status = 200) =>
@@ -69,12 +70,6 @@ function attemptView(attempt, quiz) {
   }
   return view;
 }
-
-const csvCell = (v) => {
-  let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
-  return '"' + s.replace(/"/g, '""') + '"';
-};
 
 async function handleApi(request, env, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
@@ -154,23 +149,90 @@ async function handleApi(request, env, url) {
     if (parts[3] === 'results.csv' && method === 'GET') {
       const { quiz, response } = await requireAdmin(env, id, key);
       if (response) return response;
-      const rows = await env.DB.prepare(
-        'SELECT name, idx, submitted_at, score, total, late FROM attempts WHERE quiz_id = ? ORDER BY idx',
-      )
-        .bind(id)
-        .all();
-      const lines = [['Name', 'Index number', 'Score', 'Out of', 'Status'].map(csvCell).join(',')];
-      for (const r of rows.results || []) {
-        const status = !r.submitted_at ? 'Not submitted' : r.late ? 'Submitted late' : 'Submitted';
-        lines.push([r.name, r.idx, r.submitted_at ? r.score : '', r.submitted_at ? r.total : '', status].map(csvCell).join(','));
-      }
-      return new Response(lines.join('\r\n') + '\r\n', {
+      const rows = await env.DB.prepare('SELECT * FROM attempts WHERE quiz_id = ? ORDER BY idx').bind(id).all();
+      return new Response(buildCsv(JSON.parse(quiz.data), rows.results || []), {
         headers: {
           'content-type': 'text/csv; charset=utf-8',
           'content-disposition': `attachment; filename="${quiz.id}-results.csv"`,
           'cache-control': 'no-store',
         },
       });
+    }
+
+    // Lecturer: class summary and per-question statistics
+    if (parts[3] === 'review' && method === 'GET') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const rows = await env.DB.prepare(
+        'SELECT id, name, idx, submitted_at, score, total, late, answers FROM attempts WHERE quiz_id = ? ORDER BY idx',
+      )
+        .bind(id)
+        .all();
+      return json(buildReview(JSON.parse(quiz.data), rows.results || []));
+    }
+
+    // Lecturer: one student's answers
+    if (parts[3] === 'students' && parts[4] && method === 'GET') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const row = await env.DB.prepare('SELECT * FROM attempts WHERE id = ? AND quiz_id = ?').bind(parts[4], id).first();
+      if (!row || !row.submitted_at) return fail('No submission found for this student.', 404);
+      const answers = safeParse(row.answers, []);
+      const { detail } = makeMarker(JSON.parse(quiz.data)).mark(answers, safeParse(row.overrides, {}));
+      return json({ answers, detail, score: row.score, total: row.total });
+    }
+
+    // Lecturer: change the marking scheme, then re-mark everyone
+    if (parts[3] === 'scheme' && method === 'POST') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const questions = JSON.parse(quiz.data);
+      const problem = editScheme(questions, await readBody(request));
+      if (problem) return fail(problem);
+      const marker = makeMarker(questions);
+      const rows = await env.DB.prepare(
+        'SELECT id, answers, overrides FROM attempts WHERE quiz_id = ? AND submitted_at IS NOT NULL',
+      )
+        .bind(id)
+        .all();
+      // Save the new scheme and every new score together, so they cannot get out of step.
+      const statements = [env.DB.prepare('UPDATE quizzes SET data = ? WHERE id = ?').bind(JSON.stringify(questions), id)];
+      for (const r of rows.results || []) {
+        const { score, total } = marker.mark(safeParse(r.answers, []), safeParse(r.overrides, {}));
+        statements.push(env.DB.prepare('UPDATE attempts SET score = ?, total = ? WHERE id = ?').bind(score, total, r.id));
+      }
+      await env.DB.batch(statements);
+      return json({ updated: statements.length - 1 });
+    }
+
+    // Lecturer: set (or reset) one mark by hand
+    if (parts[3] === 'override' && method === 'POST') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const body = await readBody(request);
+      const questions = JSON.parse(quiz.data);
+      const i = body.question;
+      if (!Number.isInteger(i) || i < 0 || i >= questions.length) return fail('Unknown question.');
+      const row = await env.DB.prepare('SELECT * FROM attempts WHERE id = ? AND quiz_id = ?')
+        .bind(String(body.attempt ?? ''), id)
+        .first();
+      if (!row || !row.submitted_at) return fail('No submission found for this student.', 404);
+      const overrides = safeParse(row.overrides, {});
+      if (body.marks === null) {
+        delete overrides[i];
+      } else {
+        const m = body.marks;
+        if (typeof m !== 'number' || !(m >= 0 && m <= questions[i].marks) || !Number.isInteger(m * 2)) {
+          return fail(`Marks must be from 0 to ${questions[i].marks}, in steps of 0.5.`);
+        }
+        overrides[i] = { marks: m, note: String(body.note ?? '').trim().slice(0, 200) };
+      }
+      const answers = safeParse(row.answers, []);
+      const result = makeMarker(questions).mark(answers, overrides);
+      await env.DB.prepare('UPDATE attempts SET overrides = ?, score = ?, total = ? WHERE id = ?')
+        .bind(JSON.stringify(overrides), result.score, result.total, row.id)
+        .run();
+      return json({ score: result.score, total: result.total, detail: result.detail });
     }
 
     // Lecturer: close / reopen

@@ -16,6 +16,7 @@
 <div id="app" class="wrap"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/review.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -28,7 +29,7 @@ function h(tag, props = {}, ...kids) {
     else if (v === true) e.setAttribute(k, '');
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  for (const kid of kids.flat()) {
+  for (const kid of kids.flat(Infinity)) {
     if (kid == null || kid === false) continue;
     e.append(kid);
   }
@@ -174,6 +175,16 @@ function renderDashboard(id, key) {
 
   $top.replaceChildren(h('button', { onclick: () => { history.replaceState(null, '', '/'); renderBuilder(); } }, 'New quiz'));
 
+  const review = createReview({ id, key, onChange: () => refresh() });
+  const panels = { 'Live results': resultsBox, Questions: review.questionsBox, Students: review.studentsBox };
+  const tabs = Object.keys(panels).map((name) => h('button', { class: 'tab', onclick: () => showTab(name) }, name));
+  function showTab(name) {
+    for (const [n, box] of Object.entries(panels)) box.hidden = n !== name;
+    for (const t of tabs) t.setAttribute('aria-pressed', String(t.textContent === name));
+    review.flash('');
+    if (name !== 'Live results') review.load();
+  }
+
   $app.replaceChildren(
     h('section', { class: 'col-main' },
       h('h1', {}, 'Your quiz is live'),
@@ -184,10 +195,13 @@ function renderDashboard(id, key) {
         h('div', { class: 'mono' }, studentUrl),
         h('div', { class: 'row' },
           h('button', { onclick: async (e) => { try { await navigator.clipboard.writeText(studentUrl); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy failed'; } } }, 'Copy student link'))),
-      resultsBox),
+      h('div', { class: 'row' }, tabs),
+      review.flashBox,
+      Object.values(panels)),
     h('aside', { class: 'col-side' },
       h('div', { class: 'card' },
         h('h2', {}, 'Controls'),
+        h('p', { class: 'muted', style: 'margin:0' }, 'If students can see their score, re-marking changes what they see.'),
         statusLine,
         closeBtn,
         h('a', { href: `/api/quizzes/${id}/results.csv?key=${key}` }, 'Download results (CSV, opens in Excel)')),
@@ -231,6 +245,7 @@ function renderDashboard(id, key) {
       resultsBox.replaceChildren(h('p', { class: 'err' }, e.message));
     }
   }
+  showTab('Live results');
   refresh();
   clearTimer();
   pollTimer = setInterval(refresh, 8000);

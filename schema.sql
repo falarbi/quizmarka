@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS attempts (
   score INTEGER,
   total INTEGER,
   late INTEGER NOT NULL DEFAULT 0,
+  overrides TEXT,              -- marks the lecturer set by hand
   UNIQUE (quiz_id, idx)        -- one attempt per index number
 );
 

@@ -7,6 +7,7 @@ Lecturers set a quiz (with the marking scheme built in), students scan a QR code
 - **Lecturer page** (`/`): write multiple choice and short-answer questions, set the time limit, publish. Shows a QR code, live results and a CSV download. No accounts: each quiz gets a secret lecturer link (`/?quiz=ID&key=KEY`). Anyone with that link can see the results, so keep it private.
 - **Student page** (`/q.html?id=ID`): name and index number, then one question at a time with a countdown. Answers are saved on the phone, and the quiz submits itself when time runs out.
 - **Marking**: multiple choice is exact. Short answers ignore capital letters, punctuation and extra spaces, and any listed accepted answer counts.
+- **Review and re-marking** (lecturer page): class summary and per-question statistics, accept another answer or option and re-mark everyone, give everyone the marks for a faulty question, and set one student's mark by hand (half marks allowed). Hand-set marks survive re-marking.
 - **Answers never reach students.** The marking scheme stays on the server.
 - One attempt per index number. A late submission (over a minute past the deadline) is flagged "Late" in the results.
 
@@ -29,8 +30,11 @@ npm test
 2. Create the tables: `npm run db:remote`
 3. Deploy: `npm run deploy`, or connect this repository in the Cloudflare dashboard (Workers & Pages, Create, Import a repository) so every push to `main` deploys.
 
+## Updating an older database
+
+`npx wrangler d1 execute quizmarka --remote --file=migrations/0002_overrides.sql`
+
 ## Not built yet
 
 - Generate questions from slides (the button is a placeholder)
-- Lecturer overrides for individual marks
 - Rate limiting and lecturer accounts
