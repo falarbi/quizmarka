@@ -125,6 +125,9 @@ header.top button.primary { background: var(--gold); border-color: var(--gold); 
 .hint { font-size: 13px; }
 button[hidden] { display: none; }
 
+header.top button.primary:disabled { background: #8b91b5; border-color: #8b91b5; color: #fff; opacity: .6; cursor: not-allowed; }
+.card.nudge { outline: 3px solid var(--gold); outline-offset: 2px; }
+
 /* location box and left-page flags */
 .state { padding: 10px 14px; border-radius: 10px; background: var(--line); font-weight: 600; }
 .state.on { background: var(--green-tint); color: var(--green); }

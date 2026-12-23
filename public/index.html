@@ -55,11 +55,27 @@ const state = { title: '', minutes: 10, shuffle: true, showScore: false, roster:
 let publishing = false;
 let message = '';
 
+let onBuilder = false;
+// The Publish button stays greyed out while sign-in is required and the lecturer is signed out.
+function renderPublish() {
+  if (!onBuilder) return;
+  const locked = account.locked();
+  $top.replaceChildren(...[
+    locked && h('button', {
+      onclick: () => {
+        account.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        account.card.classList.add('nudge');
+        setTimeout(() => account.card.classList.remove('nudge'), 2000);
+      },
+    }, 'Sign in to publish'),
+    h('button', { class: 'primary', disabled: publishing || locked, onclick: publish }, publishing ? 'Publishing…' : 'Publish and get QR code'),
+  ].filter(Boolean));
+}
+
 function renderBuilder() {
   clearTimer();
-  $top.replaceChildren(
-    h('button', { class: 'primary', disabled: publishing, onclick: publish }, publishing ? 'Publishing…' : 'Publish and get QR code'),
-  );
+  onBuilder = true;
+  renderPublish();
 
   const questionCards = state.questions.map((q, i) => questionCard(q, i));
 
@@ -177,6 +193,7 @@ async function publish() {
     publishing = false;
     message = e.message;
     renderBuilder();
+    account.load(); // the sign-in may have expired
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   }
 }
@@ -186,6 +203,7 @@ let pollTimer = null;
 function clearTimer() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
 
 function renderDashboard(id, key) {
+  onBuilder = false;
   const studentUrl = `${location.origin}/q.html?id=${id}`;
   const qrBox = h('div', { class: 'qr' });
   const resultsBox = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading results…'));
@@ -276,7 +294,7 @@ function renderDashboard(id, key) {
 }
 
 // ---------- start ----------
-const account = createAccount();
+const account = createAccount(() => renderPublish());
 account.load();
 const params = new URLSearchParams(location.search);
 if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));

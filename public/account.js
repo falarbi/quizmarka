@@ -1,6 +1,8 @@
 // The "Your account" card: sign in with Google and see your quizzes on any device.
 // Uses h(), api() and loadSaved() from index.html.
-function createAccount() {
+function createAccount(onChange) {
+  let signedOut = false; // true only when sign-in is required and nobody is signed in
+  const setSignedOut = (value) => { signedOut = value; onChange(); };
   const card = h('div', { class: 'card', hidden: true });
   const post = (path, body) =>
     api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -31,6 +33,7 @@ function createAccount() {
   }));
 
   async function askSignIn() {
+    setSignedOut(true);
     const slot = h('div');
     const box = message();
     show(
@@ -54,6 +57,7 @@ function createAccount() {
   }
 
   async function showQuizzes(email, note) {
+    setSignedOut(false);
     const box = message();
     const signOut = button('Sign out', 'small', box, async () => {
       await post('/api/auth/sign-out');
@@ -93,5 +97,5 @@ function createAccount() {
     } catch { card.hidden = true; }
   }
 
-  return { card, load };
+  return { card, load, locked: () => signedOut };
 }
