@@ -20,6 +20,7 @@
 <script src="/roster.js"></script>
 <script src="/geo.js"></script>
 <script src="/account.js"></script>
+<script src="/generate.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -51,7 +52,7 @@ async function api(path, options) {
 // ---------- builder ----------
 const newMcq = () => ({ type: 'mcq', text: '', options: ['', '', '', ''], correct: 0, marks: 1 });
 const newShort = () => ({ type: 'short', text: '', acceptedText: '', marks: 1 });
-const state = { title: '', minutes: 10, shuffle: true, showScore: false, roster: '', geo: null, questions: [newMcq()] };
+const state = { mode: 'write', title: '', minutes: 10, shuffle: true, showScore: false, roster: '', geo: null, questions: [newMcq()] };
 let publishing = false;
 let message = '';
 
@@ -85,13 +86,15 @@ function renderBuilder() {
       h('p', { class: 'muted lead' }, 'Write your questions, tick the answers, show the QR code. Marking is automatic.')),
     h('label', { class: 'field' }, 'Quiz title',
       h('input', { type: 'text', value: state.title, placeholder: 'e.g. Supply Chain Management: Quiz 1', oninput: (e) => (state.title = e.target.value) })),
-    h('div', { class: 'segment' },
-      h('span', { class: 'on' }, 'Write questions'),
-      h('span', {}, 'Generate from slides · coming soon')),
-    questionCards,
-    h('div', { class: 'row' },
-      h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
-      h('button', { class: 'ghost', onclick: () => { state.questions.push(newShort()); renderBuilder(); } }, '+ Short answer')),
+    h('div', { class: 'segment' }, [['write', 'Write questions'], ['slides', 'Generate from slides']].map(([mode, label]) =>
+      h('button', { type: 'button', class: state.mode === mode ? 'on' : '', 'aria-pressed': String(state.mode === mode), onclick: () => { state.mode = mode; drafted = ''; renderBuilder(); } }, label))),
+    state.mode === 'slides' ? generator.card : [
+      drafted && h('div', { class: 'notice', role: 'status' }, drafted),
+      questionCards,
+      h('div', { class: 'row' },
+        h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
+        h('button', { class: 'ghost', onclick: () => { state.questions.push(newShort()); renderBuilder(); } }, '+ Short answer')),
+    ],
     message && h('div', { class: 'err', role: 'alert' }, message),
   );
 
@@ -112,6 +115,20 @@ function renderBuilder() {
   );
   $app.replaceChildren(main, side);
 }
+
+// Questions drafted by AI join the ones already written; untouched blank ones are dropped.
+let drafted = '';
+function addDrafted(list, asked) {
+  const blank = (q) => !q.text.trim() && (q.type === 'mcq' ? q.options.every((o) => !o.trim()) : !q.acceptedText.trim());
+  state.questions = state.questions.filter((q) => !blank(q)).concat(list.map((q) =>
+    q.type === 'mcq'
+      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: 1 }
+      : { type: 'short', text: q.text, acceptedText: q.accepted.join('\n'), marks: 1 }));
+  drafted = `${list.length} question${list.length === 1 ? '' : 's'} added${list.length < asked ? ` (you asked for ${asked})` : ''}. Check every question and answer before you publish.`;
+  state.mode = 'write';
+  if (onBuilder) { renderBuilder(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+}
+const generator = createGenerator({ onQuestions: addDrafted, locked: () => account.locked() });
 
 // A folded-away optional setting. Remembers whether it was open when the page redraws.
 const opened = new Set();

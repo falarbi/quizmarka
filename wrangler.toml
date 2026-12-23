@@ -7,6 +7,10 @@ compatibility_date = "2026-12-01"
 [vars]
 GOOGLE_CLIENT_ID = "702662141386-vga4q50egr6e4sjqddki5p6tbicrin8v.apps.googleusercontent.com"
 
+# Workers AI, used to draft questions from slides.
+[ai]
+binding = "AI"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

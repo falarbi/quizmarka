@@ -4,6 +4,7 @@ import { validateQuiz } from './validate.js';
 import { parseGeo, checkLocation } from './geo.js';
 import { parseRoster, nameMatches, normalizeIndex } from './roster.js';
 import { handleAuth, signedInEmail, signInReady } from './auth.js';
+import { generateQuestions } from './generate.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -84,6 +85,42 @@ function attemptView(attempt, quiz) {
   return view;
 }
 
+const DAILY_GENERATIONS = 10; // per lecturer, in any 24 hours
+
+async function generate(request, env, email) {
+  const body = await readBody(request);
+  const text = String(body.text ?? '').trim();
+  const count = body.count;
+  if (text.length < 200) return fail('Add your slides or paste more notes first.');
+  if (!Number.isInteger(count) || count < 1 || count > 20) return fail('Choose from 1 to 20 questions.');
+  const type = ['mcq', 'short', 'mix'].includes(body.type) ? body.type : 'mcq';
+  if (!env.AI) return fail('Question generation is not set up yet.', 503);
+
+  const who = email || request.headers.get('cf-connecting-ip') || 'local';
+  const now = Date.now();
+  // Record the use first (only if under the limit), so many requests at once cannot slip past it.
+  const slot = await env.DB.prepare(
+    'INSERT INTO ai_uses (who, used_at) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM ai_uses WHERE who = ?1 AND used_at > ?3) < ?4',
+  )
+    .bind(who, now, now - 24 * 60 * 60 * 1000, DAILY_GENERATIONS)
+    .run();
+  if (!slot.meta.changes) return fail(`You can generate ${DAILY_GENERATIONS} times a day. Try again tomorrow.`, 429);
+  const giveBack = () => env.DB.prepare('DELETE FROM ai_uses WHERE who = ? AND used_at = ?').bind(who, now).run();
+
+  try {
+    const questions = await generateQuestions(env, { text, count, type });
+    if (questions.length) return json({ questions });
+    await giveBack();
+    return fail('The AI did not return usable questions. Try again, or add more detailed notes.', 502);
+  } catch (e) {
+    console.error(e);
+    await giveBack();
+    return /neuron|allocation|4006|3036/i.test(String(e?.message))
+      ? fail("Today's free AI allowance is used up. It resets at midnight GMT.", 429)
+      : fail('The AI is not answering right now. Try again in a minute.', 502);
+  }
+}
+
 async function handleApi(request, env, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const method = request.method;
@@ -91,6 +128,13 @@ async function handleApi(request, env, url) {
 
   if (parts[1] === 'auth' && parts.length === 3) {
     return handleAuth(request, env, parts[2], method === 'POST' ? await readBody(request) : {});
+  }
+
+  // Draft questions from lecture notes
+  if (parts[1] === 'generate' && parts.length === 2 && method === 'POST') {
+    const email = await signedInEmail(request, env);
+    if (!email && signInReady(env)) return fail('Sign in with Google first.', 401);
+    return generate(request, env, email);
   }
 
   // The signed-in lecturer's quizzes

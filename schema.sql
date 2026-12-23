@@ -34,3 +34,4 @@ CREATE INDEX IF NOT EXISTS attempts_quiz ON attempts (quiz_id);
 
 CREATE INDEX IF NOT EXISTS quizzes_owner ON quizzes (owner);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_uses (who TEXT NOT NULL, used_at INTEGER NOT NULL);

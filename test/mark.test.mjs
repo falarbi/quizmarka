@@ -6,6 +6,7 @@ import { editScheme, buildReview, buildCsv } from '../src/review.js';
 import { parseRoster, nameMatches } from '../src/roster.js';
 import { parseGeo, checkLocation } from '../src/geo.js';
 import { verifyGoogle } from '../src/auth.js';
+import { generateQuestions, parseQuestions, sampleText } from '../src/generate.js';
 
 const questions = [
   { type: 'mcq', text: 'q1', options: ['a', 'b', 'c'], correct: 0, marks: 1 },
@@ -125,4 +126,35 @@ test('Google sign-in token: only a genuine, current token for this app is accept
   const [head, , sig] = (await make(good)).split('.');
   assert.equal(await verifyGoogle(`${head}.${part({ ...good, email: 'x@y.com' })}.${sig}`, 'me', keys), null);
   assert.equal(await verifyGoogle('junk', 'me', keys), null);
+});
+
+test('generated questions: broken ones are dropped and the right option stays right', () => {
+  const reply = { response: { questions: [
+    { type: 'mcq', text: 'Good?', options: ['right', 'b', 'c', 'd'], correct: 0 },
+    { type: 'mcq', text: 'Three options', options: ['a', 'b', 'c'], correct: 0 },
+    { type: 'mcq', text: 'Repeated', options: ['a', 'A', 'c', 'd'], correct: 0 },
+    { type: 'mcq', text: 'No answer', options: ['a', 'b', 'c', 'd'], correct: 7 },
+    { type: 'short', text: 'Term?', accepted: ['SCM', 'scm', 'Supply chain management'] },
+    { type: 'short', text: 'Nothing accepted', accepted: [] },
+  ] } };
+  const out = parseQuestions(reply, 10, () => 0);
+  assert.deepEqual(out.map((q) => q.text), ['Good?', 'Term?']);
+  assert.equal(out[0].options[out[0].correct], 'right');
+  assert.notEqual(out[0].correct, 0);
+  assert.equal(out[1].accepted.length, 2);
+  assert.equal(parseQuestions({ response: 'Sure! {"questions":[{"type":"short","text":"q","accepted":["a"]}]}' }, 5).length, 1);
+  assert.equal(parseQuestions({ response: 'no json' }, 5).length, 0);
+  assert.ok(sampleText('x'.repeat(100000)).length <= 30000);
+  assert.ok(sampleText('a'.repeat(50000) + 'END').endsWith('END'));
+});
+
+test('generation retries without strict mode when the model cannot meet it', async () => {
+  const calls = [];
+  const AI = { run: async (model, input) => {
+    calls.push(!!input.response_format);
+    if (input.response_format) throw new Error("JSON Mode couldn't be met");
+    return { response: '{"questions":[{"type":"short","text":"q","accepted":["a"]}]}' };
+  } };
+  assert.equal((await generateQuestions({ AI }, { text: 'notes', count: 5, type: 'mix' })).length, 1);
+  assert.deepEqual(calls, [true, false]);
 });
