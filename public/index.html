@@ -24,7 +24,6 @@
 <script src="/generate.js"></script>
 <script src="/extras.js"></script>
 <script src="/marks.js"></script>
-<script src="/questionfile.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -101,7 +100,6 @@ function renderBuilder() {
       h('div', { class: 'row' },
         h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
         h('button', { class: 'ghost', onclick: () => { state.questions.push(newShort()); renderBuilder(); } }, '+ Short answer')),
-      questionImport((list) => addDrafted(list, list.length)),
     ],
     message && h('div', { class: 'err', role: 'alert' }, message),
   );
@@ -196,8 +194,8 @@ function addDrafted(list, asked) {
   const blank = (q) => !q.text.trim() && (q.type === 'mcq' ? q.options.every((o) => !o.trim()) : !q.acceptedText.trim());
   state.questions = state.questions.filter((q) => !blank(q)).concat(list.map((q) =>
     q.type === 'mcq'
-      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: q.marks || 1 }
-      : { type: 'short', text: q.text, acceptedText: q.accepted.join('\n'), marks: q.marks || 1 }));
+      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: 1 }
+      : { type: 'short', text: q.text, acceptedText: q.accepted.join('\n'), marks: 1 }));
   drafted = `${list.length} question${list.length === 1 ? '' : 's'} added${list.length < asked ? ` (you asked for ${asked})` : ''}. Check every question and answer before you publish.`;
   state.mode = 'write';
   if (onBuilder) { renderBuilder(); window.scrollTo({ top: 0, behavior: 'smooth' }); }

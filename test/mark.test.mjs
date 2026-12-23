@@ -192,17 +192,3 @@ test('marks book: best N, missed quizzes, class list names and safe CSV', async 
   assert.ok(csv.includes(`"'=HACK()"`));
   assert.ok(csv.startsWith('"Index number","Name","One (%)"'));
 });
-
-test('question file: reads multiple choice and short answer, and names the bad row', async () => {
-  const { readFileSync } = await import('node:fs');
-  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
-  const { parseCsv, questionsFromRows } = new Function(`${read('../public/questionfile.js')}; return { parseCsv, questionsFromRows };`)();
-  const sample = questionsFromRows(parseCsv(read('../public/sample-questions.csv')));
-  assert.equal(sample.length, 10);
-  assert.equal(sample[1].options[sample[1].correct], 'Demand swings');
-  assert.deepEqual(sample[8], { type: 'short', text: sample[8].text, accepted: ['3PL'], marks: 1 });
-  const rows = parseCsv('Question;Option A;Option B;Answer;Marks\r\n"Say ""hi""; ok?";yes;no;no;3\r\n');
-  assert.deepEqual(questionsFromRows(rows), [{ type: 'mcq', text: 'Say "hi"; ok?', options: ['yes', 'no'], correct: 1, marks: 3 }]);
-  assert.throws(() => questionsFromRows([['Question', 'Option A', 'Option B', 'Answer'], ['q', 'x', 'y', 'C']]), /Row 2/);
-  assert.throws(() => questionsFromRows([['Name', 'Mark']]), /heading row/);
-});
