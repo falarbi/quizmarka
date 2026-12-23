@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizMarka TEST page</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand brand-row" href="/test"><img src="/logo.svg" alt="" width="40" height="40"><span>QuizMarka</span></a>
+  <div id="topActions" class="row"></div>
+</header>
+<div class="wrap"><div class="notice"><strong>TEST PAGE.</strong> New features are tried here before they go on the main app. Quizzes you publish here are real and appear in your list.</div></div>
+<div id="app" class="wrap"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>window.DRAFT_PREFIX = 'qm:testdraft:';</script>
+<script src="/review.js"></script>
+<script src="/roster.js"></script>
+<script src="/classfile.js"></script>
+<script src="/geo.js"></script>
+<script src="/account.js"></script>
+<script src="/generate.js"></script>
+<script src="/extras.js"></script>
+<script src="/marks.js"></script>
+<script src="/questionfile.js"></script>
+<script>
+// ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = v;
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    e.append(kid);
+  }
+  return e;
+}
+const $app = document.getElementById('app');
+const $top = document.getElementById('topActions');
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+
+// ---------- builder ----------
+const newMcq = () => ({ type: 'mcq', text: '', options: ['', '', '', ''], correct: 0, marks: 1 });
+const newShort = () => ({ type: 'short', text: '', acceptedText: '', marks: 1 });
+const state = { mode: 'write', title: '', minutes: 10, shuffle: true, showScore: false, roster: '', geo: null, questions: [newMcq()] };
+let publishing = false;
+let message = '';
+
+let onBuilder = false;
+// The Publish button stays greyed out while sign-in is required and the lecturer is signed out.
+function renderPublish() {
+  if (!onBuilder) return;
+  const locked = account.locked();
+  $top.replaceChildren(...[
+    account.email() && h('button', { onclick: showMarks }, 'Marks book'),
+    locked && h('button', {
+      onclick: () => {
+        account.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        account.card.classList.add('nudge');
+        setTimeout(() => account.card.classList.remove('nudge'), 2000);
+      },
+    }, 'Sign in to publish'),
+    h('button', { class: 'primary', disabled: publishing || locked, onclick: publish }, publishing ? 'Publishing…' : 'Publish and get QR code'),
+  ].filter(Boolean));
+}
+
+function renderBuilder() {
+  clearTimer();
+  onBuilder = true;
+  renderPublish();
+
+  const questionCards = state.questions.map((q, i) => questionCard(q, i));
+
+  const main = h('section', { class: 'col-main' },
+    h('div', {},
+      h('h1', {}, 'Set up your quiz'),
+      h('p', { class: 'muted lead' }, 'Write your questions, tick the answers, show the QR code. Marking is automatic.')),
+    banner && h('div', { class: 'notice row between', role: 'status' }, h('span', {}, banner.text),
+      h('button', { type: 'button', class: 'small', onclick: banner.action }, banner.label)),
+    h('label', { class: 'field' }, 'Quiz title',
+      h('input', { type: 'text', value: state.title, placeholder: 'e.g. Supply Chain Management: Quiz 1', oninput: (e) => (state.title = e.target.value) })),
+    h('div', { class: 'segment' }, [['write', 'Write questions'], ['slides', 'Generate from slides']].map(([mode, label]) =>
+      h('button', { type: 'button', class: state.mode === mode ? 'on' : '', 'aria-pressed': String(state.mode === mode), onclick: () => { state.mode = mode; drafted = ''; renderBuilder(); } }, label))),
+    state.mode === 'slides' ? generator.card : [
+      drafted && h('div', { class: 'notice', role: 'status' }, drafted),
+      questionCards,
+      h('div', { class: 'row' },
+        h('button', { class: 'ghost', onclick: () => { state.questions.push(newMcq()); renderBuilder(); } }, '+ Multiple choice'),
+        h('button', { class: 'ghost', onclick: () => { state.questions.push(newShort()); renderBuilder(); } }, '+ Short answer')),
+      questionImport((list) => addDrafted(list, list.length)),
+    ],
+    message && h('div', { class: 'err', role: 'alert' }, message),
+  );
+
+  const totalMarks = state.questions.reduce((s, q) => s + (Number(q.marks) || 0), 0);
+  const side = h('aside', { class: 'col-side' },
+    h('div', { class: 'card' },
+      h('h2', {}, 'Settings'),
+      h('label', { class: 'field' }, 'Time limit (minutes)',
+        h('input', { type: 'number', min: '1', max: '180', value: state.minutes, oninput: (e) => (state.minutes = e.target.value) })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.shuffle, onchange: (e) => (state.shuffle = e.target.checked) }), 'Shuffle questions and options'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.showScore, onchange: (e) => (state.showScore = e.target.checked) }), 'Show score to students'),
+      h('p', { class: 'muted', style: 'margin:0' }, 'One attempt per index number is always on.'),
+      h('div', { class: 'muted' }, `${state.questions.length} question${state.questions.length === 1 ? '' : 's'} · ${totalMarks} mark${totalMarks === 1 ? '' : 's'}`)),
+    optional('roster', 'Class list', rosterInput(state.roster, (v) => (state.roster = v))),
+    optional('geo', 'Location check', locationPicker(state.geo, (v) => (state.geo = v))),
+    account.card,
+    deviceList,
+  );
+  renderDeviceList();
+  $app.replaceChildren(main, side);
+  scheduleDraft();
+}
+
+// ---------- the unfinished quiz saves itself ----------
+const isBlank = (q) => !q.text.trim() && (q.type === 'mcq' ? q.options.every((o) => !o.trim()) : !q.acceptedText.trim());
+const untouched = () => !state.title.trim() && state.questions.every(isBlank);
+// Drafts are kept per signed-in email, so one lecturer never sees another's.
+const draftOwner = () => (account.required() === null ? null : account.required() ? account.email() : 'device');
+let draftFor = null;
+let draftTimer = null;
+function saveDraft() {
+  clearTimeout(draftTimer);
+  if (!draftFor || draftFor !== draftOwner() || !onBuilder) return;
+  if (untouched()) dropDraft(draftFor);
+  else writeDraft(draftFor, state);
+}
+function scheduleDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraft, 500);
+}
+for (const type of ['input', 'change']) $app.addEventListener(type, () => onBuilder && scheduleDraft());
+addEventListener('pagehide', saveDraft);
+
+function apply(draft) {
+  for (const f of FIELDS) if (draft[f] !== undefined) state[f] = draft[f];
+  state.mode = 'write';
+}
+function startOver() {
+  Object.assign(state, { mode: 'write', title: '', roster: '', geo: null, questions: [newMcq()] });
+  banner = null;
+  renderBuilder();
+}
+// Runs once the lecturer is known.
+function restoreDraft() {
+  const owner = draftOwner();
+  if (!owner || owner === draftFor) return;
+  draftFor = owner;
+  const draft = readDraft(owner);
+  if (!draft) return scheduleDraft();
+  const open = () => {
+    apply(draft);
+    banner = { text: 'Here is your unfinished quiz. If you use a class list or location check, add it again.', label: 'Start a blank quiz', action: startOver };
+    if (onBuilder) renderBuilder();
+  };
+  if (untouched()) return open();
+  banner = { text: 'You also have an unfinished quiz from earlier.', label: 'Open it instead', action: open };
+  if (onBuilder) renderBuilder();
+}
+
+// Start a new quiz from an old one.
+let banner = null;
+async function useAgain(id, key) {
+  if (onBuilder && !untouched() && !confirm('Replace the quiz you are writing with a copy of this one?')) return;
+  try {
+    const q = await api(`/api/quizzes/${id}/copy?key=${key}`);
+    apply({ ...q, questions: q.questions.map((x) => (x.type === 'mcq'
+      ? { type: 'mcq', text: x.text, options: x.options, correct: x.correct, marks: x.marks }
+      : { type: 'short', text: x.text, acceptedText: x.accepted.join('\n'), marks: x.marks })) });
+    state.roster = q.roster;
+    banner = { text: `Copied “${q.title}” with ${q.questions.length} question${q.questions.length === 1 ? '' : 's'}${q.roster ? ' and its class list' : ''}. Change anything, then publish.`, label: 'Start a blank quiz', action: startOver };
+    drafted = '';
+    history.replaceState(null, '', '/test');
+    renderBuilder();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (e) { alert(e.message); }
+}
+
+// Questions drafted by AI join the ones already written; untouched blank ones are dropped.
+let drafted = '';
+function addDrafted(list, asked) {
+  const blank = (q) => !q.text.trim() && (q.type === 'mcq' ? q.options.every((o) => !o.trim()) : !q.acceptedText.trim());
+  state.questions = state.questions.filter((q) => !blank(q)).concat(list.map((q) =>
+    q.type === 'mcq'
+      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: q.marks || 1 }
+      : { type: 'short', text: q.text, acceptedText: q.accepted.join('\n'), marks: q.marks || 1 }));
+  drafted = `${list.length} question${list.length === 1 ? '' : 's'} added${list.length < asked ? ` (you asked for ${asked})` : ''}. Check every question and answer before you publish.`;
+  state.mode = 'write';
+  if (onBuilder) { renderBuilder(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+}
+const generator = createGenerator({ onQuestions: addDrafted, locked: () => account.locked() });
+
+// A folded-away optional setting. Remembers whether it was open when the page redraws.
+const opened = new Set();
+function optional(name, title, content) {
+  const el = h('details', { class: 'card fold', open: opened.has(name), ontoggle: () => (el.open ? opened.add(name) : opened.delete(name)) },
+    h('summary', {}, h('h2', {}, title), h('span', { class: 'tag' }, 'Optional')),
+    content);
+  return el;
+}
+
+function questionCard(q, i) {
+  const header = h('div', { class: 'row between' },
+    h('div', { class: 'row' },
+      h('span', { class: 'num', 'aria-hidden': 'true' }, i + 1),
+      h('strong', {}, `Question ${i + 1} · ${q.type === 'mcq' ? 'Multiple choice' : 'Short answer'}`)),
+    h('div', { class: 'row' },
+      h('label', { class: 'row muted', style: 'gap:6px' }, 'Marks',
+        h('input', { type: 'number', min: '1', max: '20', value: q.marks, style: 'width:70px', oninput: (e) => { q.marks = e.target.value; } })),
+      h('button', { class: 'small danger', 'aria-label': `Remove question ${i + 1}`, onclick: () => { state.questions.splice(i, 1); if (!state.questions.length) state.questions.push(newMcq()); renderBuilder(); } }, 'Remove')));
+
+  const text = h('label', { class: 'field' }, 'Question',
+    h('textarea', { oninput: (e) => (q.text = e.target.value) }, q.text));
+
+  let answers;
+  if (q.type === 'mcq') {
+    answers = h('div', { class: 'card', style: 'padding:0;border:0;gap:8px' },
+      h('div', { class: 'muted' }, 'Options. Tick the correct one.'),
+      q.options.map((opt, j) =>
+        h('div', { class: 'opt' },
+          h('input', { type: 'radio', name: `correct-${i}`, 'aria-label': `Option ${j + 1} is correct`, checked: q.correct === j, onchange: () => (q.correct = j) }),
+          h('input', { type: 'text', value: opt, placeholder: `Option ${j + 1}`, 'aria-label': `Option ${j + 1}`, oninput: (e) => (q.options[j] = e.target.value) }))),
+      q.options.length < 6 && h('button', { class: 'small', onclick: () => { q.options.push(''); renderBuilder(); } }, '+ Add option'));
+  } else {
+    answers = h('label', { class: 'field' }, 'Accepted answers (one per line)',
+      h('textarea', { placeholder: 'Supply Chain Management\nSCM', oninput: (e) => (q.acceptedText = e.target.value) }, q.acceptedText),
+      h('span', { class: 'muted', style: 'font-weight:400' }, 'Capital letters, punctuation and extra spaces are ignored when marking.'));
+  }
+  return h('div', { class: 'card' }, header, text, answers);
+}
+
+// Only used while sign-in is off. With sign-in on, the list comes from the lecturer's account.
+const deviceList = h('div', { class: 'card', hidden: true });
+function renderDeviceList() {
+  const list = account.required() === false ? loadSaved() : [];
+  deviceList.hidden = !list.length;
+  deviceList.replaceChildren(h('h2', {}, 'My quizzes on this device'),
+    ...list.map((s) => h('div', { class: 'row between' },
+      h('a', { href: `/test?quiz=${s.id}&key=${s.key}` }, `${s.title} (${s.id})`),
+      h('button', { type: 'button', class: 'small', 'aria-label': `Use ${s.title} again`, onclick: () => useAgain(s.id, s.key) }, 'Use again'))));
+}
+
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem('qm:quizzes') || '[]'); } catch { return []; }
+}
+function forget(ids) {
+  try { localStorage.setItem('qm:quizzes', JSON.stringify(loadSaved().filter((s) => !ids.includes(s.id)))); } catch { /* storage may be blocked */ }
+}
+function save(entry) {
+  try {
+    const list = loadSaved().filter((s) => s.id !== entry.id);
+    list.unshift(entry);
+    localStorage.setItem('qm:quizzes', JSON.stringify(list.slice(0, 30)));
+  } catch { /* storage may be blocked; the lecturer link still works */ }
+}
+
+async function publish() {
+  message = '';
+  const questions = state.questions.map((q) =>
+    q.type === 'mcq'
+      ? { type: 'mcq', text: q.text, options: q.options, correct: q.correct, marks: Number(q.marks) }
+      : { type: 'short', text: q.text, accepted: q.acceptedText.split('\n'), marks: Number(q.marks) });
+  publishing = true;
+  renderBuilder();
+  try {
+    const out = await api('/api/quizzes', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: state.title, minutes: Number(state.minutes), shuffle: state.shuffle, showScore: state.showScore, roster: state.roster, geo: state.geo, questions }),
+    });
+    // With sign-in on, the account holds the list, so lecturer keys are not left in the browser.
+    if (!account.required()) save({ id: out.id, key: out.adminKey, title: state.title.trim() });
+    else account.load();
+    history.replaceState(null, '', `/test?quiz=${out.id}&key=${out.adminKey}`);
+    publishing = false;
+    clearTimeout(draftTimer);
+    if (draftFor) dropDraft(draftFor);
+    Object.assign(state, { mode: 'write', title: '', roster: '', geo: null, questions: [newMcq()] });
+    banner = null;
+    drafted = '';
+    renderDashboard(out.id, out.adminKey);
+  } catch (e) {
+    publishing = false;
+    message = e.message;
+    renderBuilder();
+    account.load(); // the sign-in may have expired
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  }
+}
+
+// ---------- dashboard ----------
+let pollTimer = null;
+function clearTimer() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+function renderDashboard(id, key) {
+  onBuilder = false;
+  const studentUrl = `${location.origin}/q.html?id=${id}`;
+  const qrBox = h('div', { class: 'qr' });
+  const resultsBox = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading results…'));
+  const statusLine = h('div', { class: 'muted' });
+  const closeBtn = h('button', {}, '…');
+  let latest = { title: '', minutes: null, attempts: [] };
+  let projector = null;
+
+  $top.replaceChildren(h('button', { onclick: () => { history.replaceState(null, '', '/test'); renderBuilder(); } }, 'New quiz'));
+
+  const review = createReview({ id, key, onChange: () => refresh() });
+  const roster = createRoster({ id, key });
+  const place = createLocation({ id, key });
+  const panels = { 'Live results': resultsBox, Questions: review.questionsBox, Students: review.studentsBox, 'Class list': roster.box, Location: place.box };
+  const tabs = Object.keys(panels).map((name) => h('button', { class: 'tab', onclick: () => showTab(name) }, name));
+  function showTab(name) {
+    for (const [n, box] of Object.entries(panels)) box.hidden = n !== name;
+    for (const t of tabs) t.setAttribute('aria-pressed', String(t.textContent === name));
+    review.flash('');
+    if (name === 'Class list') roster.load();
+    else if (name === 'Location') place.load();
+    else if (name !== 'Live results') review.load();
+  }
+
+  $app.replaceChildren(
+    h('section', { class: 'col-main' },
+      h('h1', {}, 'Your quiz is live'),
+      h('div', { class: 'card' },
+        h('h2', {}, 'Show this to your class'),
+        h('button', { class: 'primary', onclick: () => { projector = openClassroomScreen({ title: latest.title, url: studentUrl, minutes: latest.minutes }); projector.update(latest.attempts); } }, 'Show on projector'),
+        qrBox,
+        h('div', { class: 'muted' }, 'Students scan the code, or open this link:'),
+        h('div', { class: 'mono' }, studentUrl),
+        h('div', { class: 'row' },
+          h('button', { onclick: async (e) => { try { await navigator.clipboard.writeText(studentUrl); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy failed'; } } }, 'Copy student link'))),
+      h('div', { class: 'row' }, tabs),
+      review.flashBox,
+      Object.values(panels)),
+    h('aside', { class: 'col-side' },
+      h('div', { class: 'card' },
+        h('h2', {}, 'Controls'),
+        h('p', { class: 'muted', style: 'margin:0' }, 'If students can see their score, re-marking changes what they see.'),
+        statusLine,
+        closeBtn,
+        h('button', { onclick: () => useAgain(id, key) }, 'Use these questions again'),
+        h('a', { href: `/api/quizzes/${id}/results.csv?key=${key}` }, 'Download results (CSV, opens in Excel)')),
+      h('div', { class: 'notice' }, `Keep this page's address private. It is your lecturer link and shows the results. ${account.required() ? 'You will also find the quiz under "My quizzes" when you sign in.' : 'On this device it is also saved under "My quizzes".'}`)),
+  );
+
+  if (window.QRCode) new QRCode(qrBox, { text: studentUrl, width: 240, height: 240 });
+  else qrBox.append('QR code library did not load. Use the link instead.');
+
+  let closed = false;
+  closeBtn.addEventListener('click', async () => {
+    try {
+      const out = await api(`/api/quizzes/${id}/${closed ? 'open' : 'close'}?key=${key}`, { method: 'POST' });
+      closed = out.closed;
+      refresh();
+    } catch (e) { statusLine.textContent = e.message; }
+  });
+
+  async function refresh() {
+    try {
+      const r = await api(`/api/quizzes/${id}/results?key=${key}`);
+      closed = r.closed;
+      latest = { title: r.title, minutes: r.minutes, attempts: r.attempts };
+      projector?.update(r.attempts);
+      statusLine.textContent = closed ? 'Quiz is closed. New students cannot start.' : 'Quiz is open.';
+      closeBtn.textContent = closed ? 'Reopen quiz' : 'Close quiz (no new students)';
+      const done = r.attempts.filter((a) => a.submitted_at).length;
+      const rows = r.attempts.map((a) =>
+        h('tr', {},
+          h('td', {}, a.name),
+          h('td', {}, a.idx),
+          h('td', {}, a.submitted_at ? `${a.score} / ${a.total}` : '—'),
+          h('td', {}, !a.submitted_at ? 'Writing…' : a.late ? 'Late' : 'Submitted'),
+          h('td', {}, a.away_count ? h('span', { class: 'flag' }, `⚠ ${a.away_count}× (${a.away_seconds} s)`) : '—')));
+      resultsBox.replaceChildren(
+        h('h2', {}, `Results: ${r.title}`),
+        h('div', { class: 'muted' }, `${r.attempts.length} started · ${done} submitted · out of ${r.total} marks`),
+        r.attempts.length
+          ? h('div', { class: 'table-box' }, h('table', {},
+              h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Index number'), h('th', {}, 'Score'), h('th', {}, 'Status'), h('th', {}, 'Left page'))),
+              h('tbody', {}, rows)))
+          : h('p', { class: 'muted' }, 'No students yet. This list updates by itself.'));
+    } catch (e) {
+      resultsBox.replaceChildren(h('p', { class: 'err' }, e.message));
+    }
+  }
+  showTab('Live results');
+  refresh();
+  clearTimer();
+  pollTimer = setInterval(refresh, 8000);
+}
+
+// ---------- marks book ----------
+let onMarks = false;
+let marksFor = null;
+function showMarks() {
+  history.replaceState(null, '', '/test?marks');
+  renderMarks();
+}
+function renderMarks() {
+  clearTimer();
+  saveDraft();
+  onBuilder = false;
+  onMarks = true;
+  marksFor = account.email();
+  $top.replaceChildren(h('button', { onclick: () => { onMarks = false; history.replaceState(null, '', '/test'); renderBuilder(); window.scrollTo(0, 0); } }, 'New quiz'));
+  $app.replaceChildren(
+    marksFor ? marksBook(marksFor) : h('section', { class: 'col-main' }, h('h1', {}, 'Marks book'), h('p', { class: 'muted' }, 'Sign in with Google to see your students’ marks.')),
+    h('aside', { class: 'col-side' }, account.card));
+  window.scrollTo(0, 0);
+}
+
+// ---------- start ----------
+const account = createAccount(() => { renderPublish(); renderDeviceList(); restoreDraft(); if (onMarks && account.email() !== marksFor) renderMarks(); });
+account.load();
+const params = new URLSearchParams(location.search);
+if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));
+else if (params.has('marks')) renderMarks();
+else renderBuilder();
+</script>
+</body>
+</html>

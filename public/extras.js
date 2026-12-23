@@ -1,7 +1,7 @@
 // Time savers for lecturers: the unfinished quiz saves itself, and the classroom screen.
 // Uses h() and api() from index.html.
 
-const draftKey = (owner) => 'qm:draft:' + owner;
+const draftKey = (owner) => (window.DRAFT_PREFIX || 'qm:draft:') + owner; // the test page keeps its own drafts
 const FIELDS = ['title', 'minutes', 'shuffle', 'showScore', 'questions']; // the class list is never stored here
 
 function readDraft(owner) {
