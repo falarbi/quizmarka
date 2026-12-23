@@ -22,12 +22,12 @@ function rosterInput(value, onInput) {
     problem.textContent = '';
     try {
       set(await readClassFile(chosen));
-      note.textContent = /\.(xlsx|pdf)$/i.test(chosen.name) ? 'Check the names and index numbers below before you publish or save.' : '';
+      note.textContent = /\.(xlsx|xls|pdf)$/i.test(chosen.name) ? 'Check the names and index numbers below before you publish or save.' : '';
     } catch (e) { note.textContent = ''; problem.textContent = e.message; }
   }
 
   const file = h('input', {
-    type: 'file', class: 'vh', accept: '.xlsx,.pdf,.csv,.txt', 'aria-label': 'Upload a class list',
+    type: 'file', class: 'vh', accept: '.xlsx,.xls,.pdf,.csv,.txt', 'aria-label': 'Upload a class list',
     onchange: async () => { await read(file.files[0]); file.value = ''; },
   });
   const drop = h('label', {

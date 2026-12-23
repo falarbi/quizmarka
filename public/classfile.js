@@ -1,6 +1,9 @@
 // Class lists from Excel or PDF: pick out each student's index number and name.
 // Uses loadScript, openPdf and JSZIP from generate.js.
 
+// SheetJS, from its own site (the copy on npm is out of date). Only loaded for old .xls files.
+const SHEETJS = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+
 // A token that could be an index number: has 3+ digits and is not an email, date or phone number.
 const looksLikeIndex = (t) =>
   t.length >= 4 && t.length <= 30 && (t.match(/\d/g) || []).length >= 3 &&
@@ -68,6 +71,13 @@ async function readXlsxRows(file) {
   });
 }
 
+async function readXlsRows(file) {
+  if (!window.XLSX) await loadScript(SHEETJS);
+  const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: false }).map((row) => row.map(String));
+}
+
 async function readPdfLines(file) {
   const lines = [];
   await openPdf(file, (items) => {
@@ -89,13 +99,13 @@ async function readPdfLines(file) {
 async function readClassFile(file) {
   const name = file.name.toLowerCase();
   if (/\.(csv|txt)$/.test(name)) return file.text();
-  if (!/\.(xlsx|pdf)$/.test(name)) throw new Error('Choose an Excel (.xlsx), PDF or CSV file. For an old .xls, open it and save it as .xlsx.');
+  if (!/\.(xlsx|xls|pdf)$/.test(name)) throw new Error('Choose an Excel, PDF or CSV file.');
   if (file.size > 15 * 1024 * 1024) throw new Error('That file is over 15 MB. Save a smaller copy, or paste the list.');
   let students;
   try {
     students = name.endsWith('.pdf')
       ? (await readPdfLines(file)).map(studentFromLine).filter(Boolean)
-      : studentsFromRows(await readXlsxRows(file));
+      : studentsFromRows(await (name.endsWith('.xls') ? readXlsRows(file) : readXlsxRows(file)));
   } catch (e) {
     throw new Error(/Excel|internet/.test(e.message) ? e.message : 'That file could not be read. It may be damaged or password protected.');
   }
