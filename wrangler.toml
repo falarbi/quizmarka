@@ -5,7 +5,7 @@ compatibility_date = "2026-12-01"
 
 # Public ID from Google Cloud. Empty means sign-in is off.
 [vars]
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "702662141386-vga4q50egr6e4sjqddki5p6tbicrin8v.apps.googleusercontent.com"
 
 [assets]
 directory = "./public"
