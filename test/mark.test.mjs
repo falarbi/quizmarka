@@ -176,3 +176,19 @@ test('class list files: finds index and name in PDF lines and spreadsheet rows',
   ]), ['10234567, Mensah Ama']);
   assert.deepEqual(studentsFromRows([['10234568', 'Kofi Boateng', 'kofi1234@uni.edu']]), ['10234568, Kofi Boateng']);
 });
+
+test('marks book: best N, missed quizzes, class list names and safe CSV', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../public/marks.js', import.meta.url), 'utf8');
+  const { computeMarks, marksCsv } = new Function(`${src}; return { computeMarks, marksCsv };`)();
+  const quizzes = [{ id: 'a', title: 'One', roster: '{"101":"Ama Mensah","103":"Esi Owusu"}' }, { id: 'b', title: 'Two' }, { id: 'c', title: 'Three' }];
+  const done = (quiz_id, idx, name, score) => ({ quiz_id, idx, name, score, total: 10, submitted_at: 1 });
+  const attempts = [done('a', '101', 'ama', 8), done('b', '101', 'ama', 6), done('c', '101', 'ama', 2), done('a', '102', '=HACK()', 10),
+    { quiz_id: 'b', idx: '102', name: '=HACK()', score: null, total: null, submitted_at: null }, done('zz', '999', 'other', 10)];
+  const out = computeMarks(quizzes, attempts, { best: 2, outOf: 30 });
+  assert.deepEqual(out.map((s) => [s.idx, s.name, s.mark, s.taken]), [['101', 'Ama Mensah', 21, 3], ['102', '=HACK()', 15, 1], ['103', 'Esi Owusu', 0, 0]]);
+  assert.equal(computeMarks(quizzes, attempts, { best: 0, outOf: 30 })[0].mark, 16);
+  const csv = marksCsv(quizzes, out, 30);
+  assert.ok(csv.includes(`"'=HACK()"`));
+  assert.ok(csv.startsWith('"Index number","Name","One (%)"'));
+});

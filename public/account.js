@@ -88,6 +88,7 @@ function createAccount(onChange) {
     show(
       h('div', { class: 'muted' }, `Signed in as ${email}`),
       note && h('div', { class: 'ok' }, note),
+      quizzes.length > 0 && h('button', { type: 'button', onclick: () => showMarks() }, 'Open marks book'),
       h('h2', {}, `My quizzes (${quizzes.length})`),
       quizzes.length
         ? quizzes.map((q) => h('div', {},

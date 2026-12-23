@@ -151,6 +151,17 @@ async function handleApi(request, env, url) {
         .all();
       return json({ quizzes: rows.results || [] });
     }
+    // Marks book: every attempt on this lecturer's quizzes. The browser does the adding up.
+    if (parts[2] === 'marks' && method === 'GET') {
+      const [quizzes, attempts] = await env.DB.batch([
+        env.DB.prepare('SELECT id, title, roster, created_at FROM quizzes WHERE owner = ? ORDER BY created_at LIMIT 200').bind(email),
+        env.DB.prepare(
+          `SELECT a.quiz_id, a.idx, a.name, a.score, a.total, a.submitted_at
+           FROM quizzes q JOIN attempts a ON a.quiz_id = q.id WHERE q.owner = ? ORDER BY a.started_at`,
+        ).bind(email),
+      ]);
+      return json({ quizzes: quizzes.results || [], attempts: attempts.results || [] });
+    }
     // Which of the quizzes remembered on this device belong to nobody yet?
     if (parts[2] === 'claimable' && method === 'POST') {
       const body = await readBody(request);

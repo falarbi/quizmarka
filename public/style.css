@@ -154,3 +154,10 @@ header.top button.primary:disabled { background: #8b91b5; border-color: #8b91b5;
 .projector .counts strong { display: block; font-size: clamp(32px, 8vh, 80px); line-height: 1.1; color: var(--gold); }
 .projector > button { position: absolute; top: 16px; right: 16px; }
 .notice.row > span { flex: 1 1 260px; }
+
+/* marks book */
+.marks .col-main, .marks { flex-basis: 620px; }
+.marks td.dropped { opacity: .45; }
+.marks td, .marks th { white-space: nowrap; }
+.marks input[type=search] { width: 100%; }
+.marks input[type=search] { font: inherit; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; }

@@ -23,6 +23,7 @@
 <script src="/account.js"></script>
 <script src="/generate.js"></script>
 <script src="/extras.js"></script>
+<script src="/marks.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -64,6 +65,7 @@ function renderPublish() {
   if (!onBuilder) return;
   const locked = account.locked();
   $top.replaceChildren(...[
+    account.email() && h('button', { onclick: showMarks }, 'Marks book'),
     locked && h('button', {
       onclick: () => {
         account.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -399,11 +401,32 @@ function renderDashboard(id, key) {
   pollTimer = setInterval(refresh, 8000);
 }
 
+// ---------- marks book ----------
+let onMarks = false;
+let marksFor = null;
+function showMarks() {
+  history.replaceState(null, '', '/?marks');
+  renderMarks();
+}
+function renderMarks() {
+  clearTimer();
+  saveDraft();
+  onBuilder = false;
+  onMarks = true;
+  marksFor = account.email();
+  $top.replaceChildren(h('button', { onclick: () => { onMarks = false; history.replaceState(null, '', '/'); renderBuilder(); window.scrollTo(0, 0); } }, 'New quiz'));
+  $app.replaceChildren(
+    marksFor ? marksBook(marksFor) : h('section', { class: 'col-main' }, h('h1', {}, 'Marks book'), h('p', { class: 'muted' }, 'Sign in with Google to see your students’ marks.')),
+    h('aside', { class: 'col-side' }, account.card));
+  window.scrollTo(0, 0);
+}
+
 // ---------- start ----------
-const account = createAccount(() => { renderPublish(); renderDeviceList(); restoreDraft(); });
+const account = createAccount(() => { renderPublish(); renderDeviceList(); restoreDraft(); if (onMarks && account.email() !== marksFor) renderMarks(); });
 account.load();
 const params = new URLSearchParams(location.search);
 if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));
+else if (params.has('marks')) renderMarks();
 else renderBuilder();
 </script>
 </body>
