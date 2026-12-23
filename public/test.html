@@ -28,6 +28,7 @@
 <script src="/extras.js"></script>
 <script src="/marks.js"></script>
 <script src="/questionfile.js"></script>
+<script src="/simulate.js"></script>
 <script>
 // ---------- tiny DOM helper (text is always inserted as text, never as HTML) ----------
 function h(tag, props = {}, ...kids) {
@@ -346,6 +347,7 @@ function renderDashboard(id, key) {
         h('div', { class: 'mono' }, studentUrl),
         h('div', { class: 'row' },
           h('button', { onclick: async (e) => { try { await navigator.clipboard.writeText(studentUrl); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy failed'; } } }, 'Copy student link'))),
+      simulatorCard({ id, key }),
       h('div', { class: 'row' }, tabs),
       review.flashBox,
       Object.values(panels)),
