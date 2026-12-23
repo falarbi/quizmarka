@@ -29,6 +29,16 @@ const sameSecret = (a, b) => {
 
 const GRACE_MS = 60 * 1000; // allow a minute for slow phones before flagging a late submission
 
+// The phone sends running totals, so keep the larger number if messages arrive twice or out of order.
+function saveAway(env, attemptId, away) {
+  const whole = (v, max) => (Number.isInteger(v) && v > 0 ? Math.min(v, max) : 0);
+  return env.DB.prepare(
+    'UPDATE attempts SET away_count = MAX(away_count, ?), away_seconds = MAX(away_seconds, ?) WHERE id = ? AND submitted_at IS NULL',
+  )
+    .bind(whole(away?.count, 999), whole(away?.seconds, 86400), attemptId)
+    .run();
+}
+
 async function readBody(request) {
   const text = await request.text();
   if (text.length > 300000) throw new Error('Request too large.');
@@ -189,7 +199,7 @@ async function handleApi(request, env, url) {
       const { quiz, response } = await requireAdmin(env, id, key);
       if (response) return response;
       const rows = await env.DB.prepare(
-        'SELECT name, idx, started_at, submitted_at, score, total, late FROM attempts WHERE quiz_id = ? ORDER BY idx',
+        'SELECT name, idx, started_at, submitted_at, score, total, late, away_count, away_seconds FROM attempts WHERE quiz_id = ? ORDER BY idx',
       )
         .bind(id)
         .all();
@@ -248,7 +258,7 @@ async function handleApi(request, env, url) {
       const { quiz, response } = await requireAdmin(env, id, key);
       if (response) return response;
       const rows = await env.DB.prepare(
-        'SELECT id, name, idx, submitted_at, score, total, late, answers FROM attempts WHERE quiz_id = ? ORDER BY idx',
+        'SELECT id, name, idx, submitted_at, score, total, late, answers, away_count, away_seconds FROM attempts WHERE quiz_id = ? ORDER BY idx',
       )
         .bind(id)
         .all();
@@ -338,6 +348,12 @@ async function handleApi(request, env, url) {
     // Reload after a refresh
     if (parts.length === 3 && method === 'GET') return json(attemptView(attempt, quiz));
 
+    // Student left the page and came back
+    if (parts[3] === 'away' && method === 'POST') {
+      await saveAway(env, attempt.id, await readBody(request));
+      return json({ ok: true });
+    }
+
     // Student submits
     if (parts[3] === 'submit' && method === 'POST') {
       if (attempt.submitted_at) return json(attemptView(attempt, quiz));
@@ -349,6 +365,7 @@ async function handleApi(request, env, url) {
       const { score, total } = markAnswers(questions, answers);
       const now = Date.now();
       const late = now > attempt.started_at + quiz.minutes * 60 * 1000 + GRACE_MS ? 1 : 0;
+      await saveAway(env, attempt.id, body.away);
       await env.DB.prepare(
         'UPDATE attempts SET submitted_at = ?, answers = ?, score = ?, total = ?, late = ? WHERE id = ? AND submitted_at IS NULL',
       )

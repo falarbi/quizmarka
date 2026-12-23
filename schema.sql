@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS attempts (
   total INTEGER,
   late INTEGER NOT NULL DEFAULT 0,
   overrides TEXT,              -- marks the lecturer set by hand
+  away_count INTEGER NOT NULL DEFAULT 0,    -- times the student left the quiz page
+  away_seconds INTEGER NOT NULL DEFAULT 0,
   UNIQUE (quiz_id, idx)        -- one attempt per index number
 );
 

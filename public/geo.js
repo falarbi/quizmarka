@@ -17,12 +17,21 @@ function locationPicker(value, onChange) {
   let geo = value;
   let radius = geo ? geo.radius : 100;
   let note = '';
+  const setRadius = (m) => { radius = m; if (geo) { geo = { ...geo, radius }; onChange(geo); } };
   const draw = () => {
+    const presets = [50, 100, 200, 500].map((m) => h('button', {
+      type: 'button', class: 'small preset', 'aria-pressed': String(radius === m),
+      onclick: () => { setRadius(m); draw(); },
+    }, `${m} m`));
     const range = h('input', {
       type: 'number', min: '30', max: '2000', step: '10', value: radius,
-      oninput: () => { radius = Number(range.value); if (geo) { geo = { ...geo, radius }; onChange(geo); } },
+      oninput: () => {
+        setRadius(Number(range.value));
+        presets.forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === `${radius} m`)));
+      },
     });
     const set = h('button', {
+      type: 'button', class: 'locate',
       onclick: async () => {
         set.disabled = true;
         set.textContent = 'Finding you…';
@@ -35,15 +44,17 @@ function locationPicker(value, onChange) {
         } catch (e) { note = e.message; }
         draw();
       },
-    }, geo ? 'Update to where I am now' : 'Use my current location');
+    }, h('span', { class: 'pin', 'aria-hidden': 'true' }), geo ? 'Update to where I am now' : 'Use my current location');
     box.replaceChildren(...[
-      h('div', { class: 'muted' }, geo
+      h('div', { class: geo ? 'state on' : 'state' }, geo
         ? 'On. Students must be within range of the saved spot to start.'
-        : 'Off. Press the button while you are in the classroom.'),
-      h('label', { class: 'field' }, 'Range (metres)', range),
+        : 'Off. Students can start from anywhere.'),
+      h('div', { class: 'field' }, 'How close must students be?', h('div', { class: 'presets' }, presets)),
+      h('label', { class: 'row muted' }, 'Or type metres', range),
       set,
       note && h('div', { class: 'muted', role: 'status' }, note),
-      geo && h('button', { class: 'small', onclick: () => { geo = null; note = ''; onChange(null); draw(); } }, 'Turn location check off'),
+      !geo && h('div', { class: 'muted hint' }, 'Press the button while you are in the classroom, ideally on your phone.'),
+      geo && h('button', { type: 'button', class: 'small danger', onclick: () => { geo = null; note = ''; onChange(null); draw(); } }, 'Turn location check off'),
     ].filter(Boolean));
   };
   draw();

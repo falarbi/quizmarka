@@ -121,7 +121,7 @@ function createReview({ id, key, onChange }) {
   function studentItem(st) {
     const summary = h('summary', {});
     const label = () => {
-      summary.textContent = `${st.name} (${st.idx}) · ${st.submitted ? `${fmtNum(st.score)} / ${st.total}` : 'not submitted'}${st.late ? ' · late' : ''}`;
+      summary.textContent = `${st.name} (${st.idx}) · ${st.submitted ? `${fmtNum(st.score)} / ${st.total}` : 'not submitted'}${st.late ? ' · late' : ''}${st.awayCount ? ` · ⚠ left page ${st.awayCount}× (${st.awaySeconds} s)` : ''}`;
     };
     label();
     const body = h('div', { class: 'stack' }, !st.submitted && h('p', { class: 'muted' }, 'This student has not submitted yet.'));

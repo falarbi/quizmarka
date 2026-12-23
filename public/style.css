@@ -124,3 +124,16 @@ header.top button.primary { background: var(--gold); border-color: var(--gold); 
 .count.some { background: var(--green-tint); color: var(--green); }
 .hint { font-size: 13px; }
 button[hidden] { display: none; }
+
+/* location box and left-page flags */
+.state { padding: 10px 14px; border-radius: 10px; background: var(--line); font-weight: 600; }
+.state.on { background: var(--green-tint); color: var(--green); }
+.presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.preset { padding: 0 4px; }
+.preset[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.locate { display: flex; align-items: center; justify-content: center; gap: 10px; border: 2px solid var(--blue); color: var(--blue); }
+.pin { width: 12px; height: 12px; flex: none; border: 3px solid currentColor; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.flag { color: var(--red); font-weight: 600; white-space: nowrap; }
+.presets button.small { min-width: 0; min-height: 40px; padding: 0; font-size: 13px; white-space: nowrap; }
+.locate { padding: 8px 10px; }
+.locate .pin { margin-bottom: 3px; }

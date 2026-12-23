@@ -111,6 +111,7 @@ function signIn(info, error = '') {
       info.closed ? h('div', { class: 'err' }, 'This quiz is closed.') : [
         info.classList && h('div', { class: 'notice' }, 'Use your name and index number as they appear on the class list.'),
         info.location && h('div', { class: 'notice' }, 'You must be near the class to start. Allow location when your phone asks. Your position is only checked, not saved.'),
+        h('div', { class: 'notice' }, 'Stay on this page during the quiz. Your lecturer can see if you leave it.'),
         h('label', { class: 'field', for: 'n' }, 'Full name', name),
         h('label', { class: 'field', for: 'i' }, 'Index number', idx),
         msg, btn,
@@ -122,6 +123,7 @@ function resume(view) {
   quiz = view;
   offset = view.serverNow - Date.now();
   if (view.submitted) return done(view);
+  loadAway();
   const rand = rng(view.attemptId);
   const n = view.questions.length;
   order = view.shuffle ? shuffled(n, rand) : [...Array(n).keys()];
@@ -197,8 +199,39 @@ function confirmSubmit() {
   if (confirm(text)) submit(false);
 }
 
+// Counts the times the student leaves this page during the quiz. Totals are kept on the phone
+// as well, so closing and reopening the page does not lose them.
+const MIN_AWAY_MS = 2000; // ignore quick flickers and page refreshes
+let away = { count: 0, seconds: 0, leftAt: null };
+const saveAwayLocal = () => store.set('qm:away:' + quiz.attemptId, JSON.stringify(away));
+function loadAway() {
+  away = { count: 0, seconds: 0, leftAt: null };
+  try { Object.assign(away, JSON.parse(store.get('qm:away:' + quiz.attemptId) || '{}')); } catch { /* ignore */ }
+  comeBack(performance.timeOrigin);
+}
+function comeBack(at) {
+  if (!away.leftAt) return;
+  const gone = at - away.leftAt;
+  away.leftAt = null;
+  if (gone >= MIN_AWAY_MS) {
+    away.count++;
+    away.seconds += Math.round(gone / 1000);
+    api(`/api/attempts/${quiz.attemptId}/away`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ count: away.count, seconds: away.seconds }),
+    }).catch(() => { /* sent again with the answers */ });
+  }
+  saveAwayLocal();
+}
+document.addEventListener('visibilitychange', () => {
+  if (!quiz || quiz.submitted || sending) return;
+  if (document.visibilityState === 'hidden') { away.leftAt = Date.now(); saveAwayLocal(); }
+  else comeBack(Date.now());
+});
+
 async function submit(auto) {
   if (sending) return;
+  comeBack(Date.now());
   sending = true;
   clearInterval(tick);
   simple(auto ? 'Time is up' : 'Submitting…', h('p', { class: 'muted' }, 'Sending your answers. Do not close this page.'));
@@ -206,7 +239,7 @@ async function submit(auto) {
     try {
       const view = await api(`/api/attempts/${quiz.attemptId}/submit`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ answers }),
+        body: JSON.stringify({ answers, away: { count: away.count, seconds: away.seconds } }),
       });
       return done(view);
     } catch (e) {

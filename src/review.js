@@ -124,6 +124,8 @@ export function buildReview(questions, rows) {
       late: !!r.late,
       score: r.score,
       total: r.total,
+      awayCount: r.away_count || 0,
+      awaySeconds: r.away_seconds || 0,
     })),
   };
 }
@@ -136,7 +138,7 @@ const csvCell = (v) => {
 
 export function buildCsv(questions, rows, roster = {}) {
   const marker = makeMarker(questions);
-  const header = ['Name', 'Index number', 'Score', 'Out of', 'Status', ...questions.map((q, i) => `Q${i + 1} (${q.marks})`)];
+  const header = ['Name', 'Index number', 'Score', 'Out of', 'Status', ...questions.map((q, i) => `Q${i + 1} (${q.marks})`), 'Times left page', 'Seconds away'];
   const lines = [header];
   for (const r of rows) {
     const done = !!r.submitted_at;
@@ -148,11 +150,13 @@ export function buildCsv(questions, rows, roster = {}) {
       done ? r.total : '',
       !done ? 'Not submitted' : r.late ? 'Submitted late' : 'Submitted',
       ...questions.map((q, i) => (done ? detail[i].marks : '')),
+      r.away_count || 0,
+      r.away_seconds || 0,
     ]);
   }
   const started = new Set(rows.map((r) => r.idx));
   for (const [idx, name] of Object.entries(roster)) {
-    if (!started.has(idx)) lines.push([name, idx, '', '', 'Did not start', ...questions.map(() => '')]);
+    if (!started.has(idx)) lines.push([name, idx, '', '', 'Did not start', ...questions.map(() => ''), '', '']);
   }
   return lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

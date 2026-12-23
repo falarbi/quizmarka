@@ -255,13 +255,14 @@ function renderDashboard(id, key) {
           h('td', {}, a.name),
           h('td', {}, a.idx),
           h('td', {}, a.submitted_at ? `${a.score} / ${a.total}` : '—'),
-          h('td', {}, !a.submitted_at ? 'Writing…' : a.late ? 'Late' : 'Submitted')));
+          h('td', {}, !a.submitted_at ? 'Writing…' : a.late ? 'Late' : 'Submitted'),
+          h('td', {}, a.away_count ? h('span', { class: 'flag' }, `⚠ ${a.away_count}× (${a.away_seconds} s)`) : '—')));
       resultsBox.replaceChildren(
         h('h2', {}, `Results: ${r.title}`),
         h('div', { class: 'muted' }, `${r.attempts.length} started · ${done} submitted · out of ${r.total} marks`),
         r.attempts.length
           ? h('div', { class: 'table-box' }, h('table', {},
-              h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Index number'), h('th', {}, 'Score'), h('th', {}, 'Status'))),
+              h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Index number'), h('th', {}, 'Score'), h('th', {}, 'Status'), h('th', {}, 'Left page'))),
               h('tbody', {}, rows)))
           : h('p', { class: 'muted' }, 'No students yet. This list updates by itself.'));
     } catch (e) {
