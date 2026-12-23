@@ -1,6 +1,7 @@
 // The "Your account" card: sign in with Google and see your quizzes on any device.
-// Uses h(), api(), loadSaved() and forget() from index.html.
+// Uses h(), api(), loadSaved(), forget(), useAgain() and dropDraft().
 function createAccount(onChange) {
+  let signedEmail = null;
   let signedOut = false; // true only when sign-in is required and nobody is signed in
   let required = null; // null until the server has said whether sign-in is on
   const setSignedOut = (value) => { signedOut = value; onChange(); };
@@ -58,10 +59,13 @@ function createAccount(onChange) {
   }
 
   async function showQuizzes(email, note) {
+    signedEmail = email;
     setSignedOut(false);
     const box = message();
     const signOut = button('Sign out', 'small', box, async () => {
       await post('/api/auth/sign-out');
+      dropDraft(signedEmail); // leave nothing behind on a shared computer
+      signedEmail = null;
       location.assign('/'); // start clean, so the next person does not see this draft or class list
     });
     let quizzes;
@@ -88,7 +92,9 @@ function createAccount(onChange) {
       quizzes.length
         ? quizzes.map((q) => h('div', {},
             h('a', { href: `/?quiz=${q.id}&key=${q.key}` }, q.title),
-            h('div', { class: 'muted hint' }, `${day(q.created_at)} · ${q.submitted} submitted`)))
+            h('div', { class: 'row between' },
+              h('span', { class: 'muted hint' }, `${day(q.created_at)} · ${q.submitted} submitted`),
+              h('button', { type: 'button', class: 'small', 'aria-label': `Use ${q.title} again`, onclick: () => useAgain(q.id, q.key) }, 'Use again'))))
         : h('p', { class: 'muted', style: 'margin:0' }, 'Quizzes you publish with this account appear here.'),
       loose.length > 0 && h('p', { class: 'muted hint', style: 'margin:0' }, 'Some quizzes made on this device are not on any account. Add them only if they are yours.'),
       loose.length > 0 && button(`Add ${loose.length} from this device`, '', box, async () => {
@@ -105,6 +111,7 @@ function createAccount(onChange) {
       const me = await api('/api/auth/me');
       clientId = me.clientId;
       required = me.available;
+      signedEmail = me.email;
       onChange();
       card.hidden = !me.available;
       if (!me.available) return;
@@ -113,5 +120,5 @@ function createAccount(onChange) {
     } catch { card.hidden = true; }
   }
 
-  return { card, load, locked: () => signedOut, required: () => required };
+  return { card, load, locked: () => signedOut, required: () => required, email: () => signedEmail };
 }

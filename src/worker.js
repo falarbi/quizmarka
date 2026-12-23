@@ -264,7 +264,7 @@ async function handleApi(request, env, url) {
         .all();
       const attempts = rows.results || [];
       const total = JSON.parse(quiz.data).reduce((s, q) => s + q.marks, 0);
-      return json({ title: quiz.title, closed: !!quiz.closed, total, attempts });
+      return json({ title: quiz.title, minutes: quiz.minutes, closed: !!quiz.closed, total, attempts });
     }
 
     if (parts[3] === 'results.csv' && method === 'GET') {
@@ -322,6 +322,16 @@ async function handleApi(request, env, url) {
         .bind(id)
         .all();
       return json(buildReview(JSON.parse(quiz.data), rows.results || []));
+    }
+
+    // Lecturer: the questions and class list, to start a new quiz from an old one
+    if (parts[3] === 'copy' && method === 'GET') {
+      const { quiz, response } = await requireAdmin(env, id, key);
+      if (response) return response;
+      const questions = JSON.parse(quiz.data).map(({ type, text, options, correct, accepted, marks }) =>
+        type === 'mcq' ? { type, text, options, correct, marks } : { type, text, accepted, marks });
+      const roster = Object.entries(safeParse(quiz.roster, {})).map(([idx, name]) => `${idx}, ${name}`).join('\n');
+      return json({ title: quiz.title, minutes: quiz.minutes, shuffle: !!quiz.shuffle, showScore: !!quiz.show_score, questions, roster });
     }
 
     // Lecturer: one student's answers
