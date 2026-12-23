@@ -1,7 +1,8 @@
 // The "Your account" card: sign in with Google and see your quizzes on any device.
-// Uses h(), api() and loadSaved() from index.html.
+// Uses h(), api(), loadSaved() and forget() from index.html.
 function createAccount(onChange) {
   let signedOut = false; // true only when sign-in is required and nobody is signed in
+  let required = null; // null until the server has said whether sign-in is on
   const setSignedOut = (value) => { signedOut = value; onChange(); };
   const card = h('div', { class: 'card', hidden: true });
   const post = (path, body) =>
@@ -61,7 +62,7 @@ function createAccount(onChange) {
     const box = message();
     const signOut = button('Sign out', 'small', box, async () => {
       await post('/api/auth/sign-out');
-      askSignIn();
+      location.assign('/'); // start clean, so the next person does not see this draft or class list
     });
     let quizzes;
     try {
@@ -70,17 +71,30 @@ function createAccount(onChange) {
       box.textContent = err.message;
       return show(box, signOut);
     }
-    const mine = new Set(quizzes.map((q) => q.id));
-    const unclaimed = loadSaved().filter((s) => !mine.has(s.id));
+    // Only quizzes that nobody owns yet can be added, so another lecturer's are never offered.
+    const device = loadSaved().map(({ id, key }) => ({ id, key }));
+    let loose = [];
+    if (device.length) {
+      try {
+        const { ids } = await post('/api/my/claimable', { quizzes: device });
+        loose = device.filter((q) => ids.includes(q.id));
+      } catch { /* the list below still works */ }
+    }
+    const day = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     show(
       h('div', { class: 'muted' }, `Signed in as ${email}`),
       note && h('div', { class: 'ok' }, note),
+      h('h2', {}, `My quizzes (${quizzes.length})`),
       quizzes.length
-        ? quizzes.map((q) => h('a', { href: `/?quiz=${q.id}&key=${q.key}` }, `${q.title} (${q.id})`))
-        : h('p', { class: 'muted', style: 'margin:0' }, 'Quizzes you publish while signed in appear here.'),
-      unclaimed.length > 0 && button(`Add ${unclaimed.length} from this device`, '', box, async () => {
-        const { added } = await post('/api/my/claim', { quizzes: unclaimed.map(({ id, key }) => ({ id, key })) });
-        await showQuizzes(email, added ? `Added ${added}.` : 'Those quizzes belong to another account or no longer exist.');
+        ? quizzes.map((q) => h('div', {},
+            h('a', { href: `/?quiz=${q.id}&key=${q.key}` }, q.title),
+            h('div', { class: 'muted hint' }, `${day(q.created_at)} · ${q.submitted} submitted`)))
+        : h('p', { class: 'muted', style: 'margin:0' }, 'Quizzes you publish with this account appear here.'),
+      loose.length > 0 && h('p', { class: 'muted hint', style: 'margin:0' }, 'Some quizzes made on this device are not on any account. Add them only if they are yours.'),
+      loose.length > 0 && button(`Add ${loose.length} from this device`, '', box, async () => {
+        const { added } = await post('/api/my/claim', { quizzes: loose });
+        forget(loose.map((q) => q.id));
+        await showQuizzes(email, `Added ${added}.`);
       }),
       signOut,
       box);
@@ -90,6 +104,8 @@ function createAccount(onChange) {
     try {
       const me = await api('/api/auth/me');
       clientId = me.clientId;
+      required = me.available;
+      onChange();
       card.hidden = !me.available;
       if (!me.available) return;
       if (me.email) await showQuizzes(me.email);
@@ -97,5 +113,5 @@ function createAccount(onChange) {
     } catch { card.hidden = true; }
   }
 
-  return { card, load, locked: () => signedOut };
+  return { card, load, locked: () => signedOut, required: () => required };
 }

@@ -143,11 +143,25 @@ async function handleApi(request, env, url) {
     if (!email) return fail('Sign in first.', 401);
     if (parts[2] === 'quizzes' && method === 'GET') {
       const rows = await env.DB.prepare(
-        'SELECT id, title, admin_key AS key, created_at FROM quizzes WHERE owner = ? ORDER BY created_at DESC LIMIT 100',
+        `SELECT id, title, admin_key AS key, created_at,
+                (SELECT COUNT(*) FROM attempts WHERE quiz_id = quizzes.id AND submitted_at IS NOT NULL) AS submitted
+         FROM quizzes WHERE owner = ? ORDER BY created_at DESC LIMIT 100`,
       )
         .bind(email)
         .all();
       return json({ quizzes: rows.results || [] });
+    }
+    // Which of the quizzes remembered on this device belong to nobody yet?
+    if (parts[2] === 'claimable' && method === 'POST') {
+      const body = await readBody(request);
+      const ids = [];
+      for (const item of (Array.isArray(body.quizzes) ? body.quizzes : []).slice(0, 30)) {
+        const row = await env.DB.prepare('SELECT id FROM quizzes WHERE id = ? AND admin_key = ? AND owner IS NULL')
+          .bind(String(item?.id ?? ''), String(item?.key ?? ''))
+          .first();
+        if (row) ids.push(row.id);
+      }
+      return json({ ids });
     }
     // Attach quizzes made before signing in. Knowing the lecturer key proves they are yours.
     if (parts[2] === 'claim' && method === 'POST') {

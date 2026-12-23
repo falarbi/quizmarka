@@ -112,7 +112,7 @@ function renderBuilder() {
     optional('roster', 'Class list', rosterInput(state.roster, (v) => (state.roster = v))),
     optional('geo', 'Location check', locationPicker(state.geo, (v) => (state.geo = v))),
     account.card,
-    savedQuizzesCard(),
+    deviceList,
   );
   $app.replaceChildren(main, side);
 }
@@ -170,16 +170,20 @@ function questionCard(q, i) {
   return h('div', { class: 'card' }, header, text, answers);
 }
 
-function savedQuizzesCard() {
-  const list = loadSaved();
-  if (!list.length) return null;
-  return h('div', { class: 'card' },
-    h('h2', {}, 'My quizzes on this device'),
-    list.map((s) => h('a', { href: `/?quiz=${s.id}&key=${s.key}` }, `${s.title} (${s.id})`)));
+// Only used while sign-in is off. With sign-in on, the list comes from the lecturer's account.
+const deviceList = h('div', { class: 'card', hidden: true });
+function renderDeviceList() {
+  const list = account.required() === false ? loadSaved() : [];
+  deviceList.hidden = !list.length;
+  deviceList.replaceChildren(h('h2', {}, 'My quizzes on this device'),
+    ...list.map((s) => h('a', { href: `/?quiz=${s.id}&key=${s.key}` }, `${s.title} (${s.id})`)));
 }
 
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem('qm:quizzes') || '[]'); } catch { return []; }
+}
+function forget(ids) {
+  try { localStorage.setItem('qm:quizzes', JSON.stringify(loadSaved().filter((s) => !ids.includes(s.id)))); } catch { /* storage may be blocked */ }
 }
 function save(entry) {
   try {
@@ -203,7 +207,9 @@ async function publish() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: state.title, minutes: Number(state.minutes), shuffle: state.shuffle, showScore: state.showScore, roster: state.roster, geo: state.geo, questions }),
     });
-    save({ id: out.id, key: out.adminKey, title: state.title.trim() });
+    // With sign-in on, the account holds the list, so lecturer keys are not left in the browser.
+    if (!account.required()) save({ id: out.id, key: out.adminKey, title: state.title.trim() });
+    else account.load();
     history.replaceState(null, '', `/?quiz=${out.id}&key=${out.adminKey}`);
     publishing = false;
     renderDashboard(out.id, out.adminKey);
@@ -264,7 +270,7 @@ function renderDashboard(id, key) {
         statusLine,
         closeBtn,
         h('a', { href: `/api/quizzes/${id}/results.csv?key=${key}` }, 'Download results (CSV, opens in Excel)')),
-      h('div', { class: 'notice' }, 'Keep this page\'s address private. It is your lecturer link and shows the results. On this device it is also saved under "My quizzes".')),
+      h('div', { class: 'notice' }, `Keep this page's address private. It is your lecturer link and shows the results. ${account.required() ? 'You will also find the quiz under "My quizzes" when you sign in.' : 'On this device it is also saved under "My quizzes".'}`)),
   );
 
   if (window.QRCode) new QRCode(qrBox, { text: studentUrl, width: 240, height: 240 });
@@ -312,7 +318,7 @@ function renderDashboard(id, key) {
 }
 
 // ---------- start ----------
-const account = createAccount(() => renderPublish());
+const account = createAccount(() => { renderPublish(); renderDeviceList(); });
 account.load();
 const params = new URLSearchParams(location.search);
 if (params.get('quiz') && params.get('key')) renderDashboard(params.get('quiz'), params.get('key'));
