@@ -2,6 +2,7 @@
 function rosterInput(value, onInput) {
   const count = h('span', { class: 'count', role: 'status' });
   const problem = h('div', { class: 'err', role: 'alert' });
+  const note = h('div', { class: 'ok', role: 'status' });
   const clear = h('button', { type: 'button', class: 'small', onclick: () => set('') }, 'Clear');
   const area = h('textarea', { 'aria-label': 'Class list', rows: '6', placeholder: '1234567, Ama Mensah\n1234568, Kofi Boateng', value, oninput: () => changed() });
 
@@ -17,15 +18,16 @@ function rosterInput(value, onInput) {
   function set(text) { area.value = text; changed(); }
   async function read(chosen) {
     if (!chosen) return;
-    if (!/\.(csv|txt)$/i.test(chosen.name)) {
-      problem.textContent = 'That file type cannot be read. In Excel, use Save As and choose CSV, or copy the two columns and paste them.';
-      return;
-    }
-    set(await chosen.text());
+    note.textContent = `Reading ${chosen.name}…`;
+    problem.textContent = '';
+    try {
+      set(await readClassFile(chosen));
+      note.textContent = /\.(xlsx|pdf)$/i.test(chosen.name) ? 'Check the names and index numbers below before you publish or save.' : '';
+    } catch (e) { note.textContent = ''; problem.textContent = e.message; }
   }
 
   const file = h('input', {
-    type: 'file', class: 'vh', accept: '.csv,.txt,text/csv,text/plain', 'aria-label': 'Upload a CSV file',
+    type: 'file', class: 'vh', accept: '.xlsx,.pdf,.csv,.txt', 'aria-label': 'Upload a class list',
     onchange: async () => { await read(file.files[0]); file.value = ''; },
   });
   const drop = h('label', {
@@ -33,13 +35,14 @@ function rosterInput(value, onInput) {
     ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); },
     ondragleave: () => drop.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); read(e.dataTransfer.files[0]); },
-  }, file, h('strong', {}, 'Upload a CSV file'), h('span', { class: 'muted' }, 'Tap to choose, or drag it here'));
+  }, file, h('strong', {}, 'Upload a class list'), h('span', { class: 'muted' }, 'Excel, PDF or CSV'));
 
   changed();
   return h('div', { class: 'stack' },
     h('div', { class: 'muted' }, 'Only the students on this list will be able to start the quiz.'),
     drop,
-    h('div', { class: 'or muted' }, 'or paste from Excel'),
+    note,
+    h('div', { class: 'or muted' }, 'or paste the list'),
     area,
     h('div', { class: 'row between' }, count, clear),
     h('div', { class: 'muted hint' }, 'One student per line: index number, then name.'),

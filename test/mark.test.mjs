@@ -158,3 +158,21 @@ test('generation retries without strict mode when the model cannot meet it', asy
   assert.equal((await generateQuestions({ AI }, { text: 'notes', count: 5, type: 'mix' })).length, 1);
   assert.deepEqual(calls, [true, false]);
 });
+
+test('class list files: finds index and name in PDF lines and spreadsheet rows', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../public/classfile.js', import.meta.url), 'utf8');
+  const { studentFromLine, studentsFromRows } = new Function(`${src}; return { studentFromLine, studentsFromRows };`)();
+  assert.equal(studentFromLine('3  10234567  MENSAH, Ama Serwaa  F'), '10234567, MENSAH Ama Serwaa');
+  assert.equal(studentFromLine('1. Kofi Boateng BA/2023/014'), 'BA/2023/014, Kofi Boateng');
+  for (const junk of ['Page 1 of 3', 'Printed 23/12/2026', 'No. Index Number Name', 'BSc Business Administration 2026']) {
+    assert.equal(studentFromLine(junk), null, junk);
+  }
+  assert.deepEqual(studentsFromRows([
+    ['Class of 2026'],
+    ['S/N', 'Surname', 'Other Names', 'Phone Number', 'Index Number', 'Programme Name'],
+    ['1', 'Mensah', 'Ama', '0244000000', '10234567', 'BSc Admin'],
+    ['', '', '', '', '', ''],
+  ]), ['10234567, Mensah Ama']);
+  assert.deepEqual(studentsFromRows([['10234568', 'Kofi Boateng', 'kofi1234@uni.edu']]), ['10234568, Kofi Boateng']);
+});

@@ -10,18 +10,20 @@ const loadScript = (src) => new Promise((resolve, reject) => {
   document.head.append(tag);
 });
 
-async function readPdf(file) {
+// Calls onPage with the text items of each page.
+async function openPdf(file, onPage) {
   const pdfjs = await import(PDFJS + 'pdf.min.mjs');
   // A worker cannot be started straight from another website, so start a local one that imports it.
   pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([`import '${PDFJS}pdf.worker.min.mjs';`], { type: 'text/javascript' }));
   const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
   const doc = await task.promise;
-  const pages = [];
-  for (let n = 1; n <= Math.min(doc.numPages, 300); n++) {
-    const content = await (await doc.getPage(n)).getTextContent();
-    pages.push(content.items.map((i) => i.str + (i.hasEOL ? '\n' : '')).join(' '));
-  }
+  for (let n = 1; n <= Math.min(doc.numPages, 300); n++) onPage((await (await doc.getPage(n)).getTextContent()).items);
   await task.destroy();
+}
+
+async function readPdf(file) {
+  const pages = [];
+  await openPdf(file, (items) => pages.push(items.map((i) => i.str + (i.hasEOL ? '\n' : '')).join(' ')));
   return pages.join('\n\n');
 }
 
