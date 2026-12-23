@@ -1,4 +1,4 @@
-// The "Your account" card: sign in by email code and see your quizzes on any device.
+// The "Your account" card: sign in with Google and see your quizzes on any device.
 // Uses h(), api() and loadSaved() from index.html.
 function createAccount() {
   const card = h('div', { class: 'card', hidden: true });
@@ -20,38 +20,44 @@ function createAccount() {
       },
     }, label);
 
-  function askEmail() {
-    const email = h('input', { type: 'email', autocomplete: 'email', class: 'text', 'aria-label': 'Email address', placeholder: 'you@example.com' });
-    const box = message();
-    show(
-      h('p', { class: 'muted', style: 'margin:0' }, 'Sign in to keep your quizzes and see them on any device.'),
-      email,
-      button('Email me a code', '', box, async () => {
-        await post('/api/auth/code', { email: email.value });
-        askCode(email.value.trim());
-      }),
-      box);
-  }
+  let clientId = null;
+  let googleScript = null;
+  const loadGoogle = () => (googleScript ||= new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://accounts.google.com/gsi/client';
+    tag.onload = resolve;
+    tag.onerror = () => { googleScript = null; tag.remove(); reject(new Error('Could not load Google sign-in. Check your internet and refresh.')); };
+    document.head.append(tag);
+  }));
 
-  function askCode(email) {
-    const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', 'aria-label': '6-digit code', placeholder: '6-digit code' });
+  async function askSignIn() {
+    const slot = h('div');
     const box = message();
     show(
-      h('p', { class: 'muted', style: 'margin:0' }, `We sent a code to ${email}. Check your spam folder too.`),
-      code,
-      button('Sign in', 'primary', box, async () => {
-        await post('/api/auth/verify', { email, code: code.value });
-        await showQuizzes(email);
-      }),
-      h('button', { class: 'small', onclick: askEmail }, 'Use a different email'),
+      h('p', { class: 'muted', style: 'margin:0' }, 'Sign in to publish quizzes and see them on any device.'),
+      slot,
       box);
+    try {
+      await loadGoogle();
+      google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async ({ credential }) => {
+          box.textContent = '';
+          try {
+            const { email } = await post('/api/auth/google', { credential });
+            await showQuizzes(email);
+          } catch (err) { box.textContent = err.message; }
+        },
+      });
+      google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', text: 'signin_with', width: 240 });
+    } catch (err) { box.textContent = err.message; }
   }
 
   async function showQuizzes(email, note) {
     const box = message();
     const signOut = button('Sign out', 'small', box, async () => {
       await post('/api/auth/sign-out');
-      askEmail();
+      askSignIn();
     });
     let quizzes;
     try {
@@ -79,9 +85,11 @@ function createAccount() {
   async function load() {
     try {
       const me = await api('/api/auth/me');
-      card.hidden = !me.available && !me.email;
+      clientId = me.clientId;
+      card.hidden = !me.available;
+      if (!me.available) return;
       if (me.email) await showQuizzes(me.email);
-      else askEmail();
+      else askSignIn();
     } catch { card.hidden = true; }
   }
 

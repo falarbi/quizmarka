@@ -3,7 +3,7 @@ import { editScheme, buildReview, buildCsv, safeParse } from './review.js';
 import { validateQuiz } from './validate.js';
 import { parseGeo, checkLocation } from './geo.js';
 import { parseRoster, nameMatches, normalizeIndex } from './roster.js';
-import { handleAuth, signedInEmail } from './auth.js';
+import { handleAuth, signedInEmail, signInReady } from './auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -122,6 +122,8 @@ async function handleApi(request, env, url) {
 
   // Create a quiz
   if (parts.length === 2 && parts[1] === 'quizzes' && method === 'POST') {
+    const owner = await signedInEmail(request, env);
+    if (!owner && signInReady(env)) return fail('Sign in with Google before publishing. Use the "Your account" box.', 401);
     const body = await readBody(request);
     const { quiz, error } = validateQuiz(body);
     if (error) return fail(error);
@@ -131,7 +133,6 @@ async function handleApi(request, env, url) {
     if (place.error) return fail(place.error);
     const id = randomId(6);
     const adminKey = randomId(24);
-    const owner = await signedInEmail(request, env);
     await env.DB.prepare(
       'INSERT INTO quizzes (id, admin_key, title, minutes, shuffle, show_score, closed, data, created_at, owner, roster, geo) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)',
     )

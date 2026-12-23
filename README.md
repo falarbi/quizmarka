@@ -4,7 +4,7 @@ Lecturers set a quiz (with the marking scheme built in), students scan a QR code
 
 ## How it works
 
-- **Lecturer page** (`/`): write multiple choice and short-answer questions, set the time limit, publish. Shows a QR code, live results and a CSV download. Sign-in is optional (an emailed code, set up below). Each quiz also gets a secret lecturer link (`/?quiz=ID&key=KEY`). Anyone with that link can see the results, so keep it private.
+- **Lecturer page** (`/`): write multiple choice and short-answer questions, set the time limit, publish. Shows a QR code, live results and a CSV download. Lecturers can be required to sign in with Google (set up below). Each quiz also gets a secret lecturer link (`/?quiz=ID&key=KEY`). Anyone with that link can see the results, so keep it private.
 - **Student page** (`/q.html?id=ID`): name and index number, then one question at a time with a countdown. Answers are saved on the phone, and the quiz submits itself when time runs out.
 - **Marking**: multiple choice is exact. Short answers ignore capital letters, punctuation and extra spaces, and any listed accepted answer counts.
 - **Review and re-marking** (lecturer page): class summary and per-question statistics, accept another answer or option and re-mark everyone, give everyone the marks for a faulty question, and set one student's mark by hand (half marks allowed). Hand-set marks survive re-marking.
@@ -35,7 +35,10 @@ npm test
 
 ## Turn on lecturer sign-in
 
-In Cloudflare, add two **secrets** to the Worker (Settings, Variables and Secrets): `BREVO_API_KEY` and `SENDER_EMAIL` (a sender verified in Brevo). Never commit them.
+1. In Google Cloud Console, open Google Auth Platform and create a **Web application** client. Add the site's address under **Authorised JavaScript origins**.
+2. Put the **Client ID** in `GOOGLE_CLIENT_ID` in `wrangler.toml` and push. The Client ID is public. The client secret is not needed.
+
+From then on only signed-in lecturers can create quizzes. Existing lecturer links keep working, and students never sign in.
 
 ## Updating an older database
 

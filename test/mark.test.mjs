@@ -5,6 +5,7 @@ import { validateQuiz } from '../src/validate.js';
 import { editScheme, buildReview, buildCsv } from '../src/review.js';
 import { parseRoster, nameMatches } from '../src/roster.js';
 import { parseGeo, checkLocation } from '../src/geo.js';
+import { verifyGoogle } from '../src/auth.js';
 
 const questions = [
   { type: 'mcq', text: 'q1', options: ['a', 'b', 'c'], correct: 0, marks: 1 },
@@ -104,4 +105,24 @@ test('location check: near passes, far and vague fail', () => {
   assert.ok(checkLocation(room, undefined));
   assert.ok(parseGeo({ lat: 1, lng: 2, radius: 5 }).error);
   assert.equal(parseGeo(null).geo, null);
+});
+
+test('Google sign-in token: only a genuine, current token for this app is accepted', async () => {
+  const rsa = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
+  const pair = await crypto.subtle.generateKey(rsa, true, ['sign', 'verify']);
+  const keys = [{ ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' }];
+  const part = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const good = { iss: 'https://accounts.google.com', aud: 'me', exp: Date.now() / 1000 + 600, email: 'A@Uni.edu', email_verified: true };
+  const make = async (claims) => {
+    const data = `${part({ alg: 'RS256', kid: 'k1' })}.${part(claims)}`;
+    const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(data));
+    return `${data}.${Buffer.from(sig).toString('base64url')}`;
+  };
+  assert.equal(await verifyGoogle(await make(good), 'me', keys), 'a@uni.edu');
+  for (const bad of [{ aud: 'other' }, { exp: 1 }, { iss: 'evil' }, { email_verified: false }]) {
+    assert.equal(await verifyGoogle(await make({ ...good, ...bad }), 'me', keys), null);
+  }
+  const [head, , sig] = (await make(good)).split('.');
+  assert.equal(await verifyGoogle(`${head}.${part({ ...good, email: 'x@y.com' })}.${sig}`, 'me', keys), null);
+  assert.equal(await verifyGoogle('junk', 'me', keys), null);
 });
