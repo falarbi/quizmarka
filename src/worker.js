@@ -4,7 +4,7 @@ import { validateQuiz } from './validate.js';
 import { parseGeo, checkLocation } from './geo.js';
 import { parseRoster, nameMatches, normalizeIndex } from './roster.js';
 import { handleAuth, signedInEmail, signInReady } from './auth.js';
-import { generateQuestions } from './generate.js';
+import { generateQuestions, LEVELS, DIFFICULTIES } from './generate.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -91,7 +91,17 @@ async function generate(request, env, email) {
   const body = await readBody(request);
   const text = String(body.text ?? '').trim();
   const count = body.count;
-  if (text.length < 200) return fail('Add your slides or paste more notes first.');
+  // Either notes from slides, or just a topic.
+  let topic = null;
+  if (body.topic !== undefined) {
+    topic = {
+      topic: String(body.topic).trim().slice(0, 200),
+      level: LEVELS.includes(body.level) ? body.level : LEVELS[0],
+      difficulty: DIFFICULTIES.includes(body.difficulty) ? body.difficulty : 'medium',
+      note: String(body.note ?? '').trim().slice(0, 300),
+    };
+    if (topic.topic.length < 3) return fail('Type a topic first.');
+  } else if (text.length < 200) return fail('Add your slides or paste more notes first.');
   if (!Number.isInteger(count) || count < 1 || count > 20) return fail('Choose from 1 to 20 questions.');
   const type = ['mcq', 'short', 'mix'].includes(body.type) ? body.type : 'mcq';
   if (!env.AI) return fail('Question generation is not set up yet.', 503);
@@ -108,7 +118,7 @@ async function generate(request, env, email) {
   const giveBack = () => env.DB.prepare('DELETE FROM ai_uses WHERE who = ? AND used_at = ?').bind(who, now).run();
 
   try {
-    const questions = await generateQuestions(env, { text, count, type });
+    const questions = await generateQuestions(env, { text, topic, type, count: topic ? count + 3 : count });
     if (questions.length) return json({ questions });
     await giveBack();
     return fail('The AI did not return usable questions. Try again, or add more detailed notes.', 502);

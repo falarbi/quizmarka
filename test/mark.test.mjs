@@ -192,3 +192,14 @@ test('marks book: best N, missed quizzes, class list names and safe CSV', async 
   assert.ok(csv.includes(`"'=HACK()"`));
   assert.ok(csv.startsWith('"Index number","Name","One (%)"'));
 });
+
+test('topic questions: the prompt carries the choices and no lecture notes', async () => {
+  let sent;
+  const AI = { run: async (model, input) => { sent = input.messages; return { response: '{"questions":[{"type":"short","text":"q","accepted":["a"]}]}' }; } };
+  const topic = { topic: 'Economic order quantity', level: 'Final year', difficulty: 'hard', note: 'include calculations' };
+  await generateQuestions({ AI }, { topic, count: 8, type: 'short' });
+  assert.match(sent[0].content, /exactly 8 different questions\. All of them short answer\./);
+  assert.match(sent[0].content, /Final year\. Difficulty: hard/);
+  assert.doesNotMatch(sent[0].content, /facts stated in the notes/);
+  assert.equal(sent[1].content, "Topic: Economic order quantity\nLecturer's note: include calculations");
+});
