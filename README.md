@@ -55,3 +55,5 @@ From then on only signed-in lecturers can create quizzes. Existing lecturer link
 ## Not built yet
 
 - Rate limiting for quiz taking
+
+**Generate from topic:** type a topic, level and difficulty and the AI drafts questions, with a few spares to swap in. It writes from its own knowledge, so check every answer.

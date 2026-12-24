@@ -1,4 +1,4 @@
-// Test page only: "Generate from topic". The AI writes questions from a topic, with no slides. Uses h() and api().
+// "Generate from topic": The AI writes questions from a topic, with no slides. Uses h() and api().
 function createTopicGenerator({ onQuestions, locked }) {
   const form = { topic: '', level: 'First year', difficulty: 'medium', note: '', count: 10, type: 'mcq' };
   let spare = [];
